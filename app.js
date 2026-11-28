@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-28 MS";
+  var VERSION_APP = "2026-11-28 MT";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5388,9 +5388,9 @@
       api({ api: "audit", op: "regles" }).then(function (r) {
         var R = r.regles, ed = AUD.edit || null;
         var h2 = "<div class='carte pleine'><h3>⚙️ Prélèvements récurrents</h3><div class='info'>Une ligne du relevé dont le libellé contient ce texte est inscrite d'office dans Base (opération constatée) et n'est plus une anomalie.</div>" +
-          R.map(function (x, i) { return "<div style='border-top:1px solid var(--bord);padding:6px 0;" + (x.actif ? "" : "opacity:.5") + "'><b>« " + esc(x.motif) + " »</b> · " + esc(x.sens) + " → " + esc(x.op) + " · " + esc(x.cat) + (x.compte ? " · " + esc(x.compte) : " · tous les comptes") +
+          R.map(function (x, i) { return "<div style='border-top:1px solid var(--bord);padding:6px 0;" + (x.actif ? "" : "opacity:.5") + "'><b>" + String(x.motif).split(/\s*;\s*/).filter(String).map(function (m) { return "« " + esc(m) + " »"; }).join(" ou ") + "</b> · " + esc(x.sens) + " → " + esc(x.op) + " · " + esc(x.cat) + (x.compte ? " · " + esc(x.compte) : " · tous les comptes") +
             (r.direction ? " <button class='bouton second' data-rge='" + i + "' style='width:auto;display:inline-block;padding:2px 8px'>✏️</button>" : "") + "</div>"; }).join("") + "</div>";
-        if (r.direction) h2 += "<div class='carte pleine'><h3>" + (ed ? "✏️ Modifier « " + esc(ed.motif) + " »" : "➕ Nouvelle règle") + "</h3><label>Le libellé contient</label><input id='rgM' value='" + esc(ed ? ed.motif : AUD.motif || "") + "' placeholder='ex. Frais UDIRECT'>" +
+        if (r.direction) h2 += "<div class='carte pleine'><h3>" + (ed ? "✏️ Modifier « " + esc(ed.motif) + " »" : "➕ Nouvelle règle") + "</h3><label>Mots-clés (séparés par « ; » — un seul suffit)</label><input id='rgM' value='" + esc(ed ? ed.motif : AUD.motif || "") + "' placeholder='ex. FRAIS MENS ; FRAIS DE COMPTES ; Comm ; Frais SMS'><div class='info'>Majuscules, accents, points et espaces ignorés : « Comm » reconnaît « Comm. Mvts » et « COMMISSION MOUVEMENTS ». Si plusieurs règles conviennent, le mot-clé le plus long l'emporte.</div>" +
           "<div class='ligne'><div><label>Sens</label><select id='rgS'>" + optsM(["Débit", "Crédit", "Les deux"], ed ? ed.sens : "Débit") + "</select></div><div><label>Opération</label><select id='rgO'>" + optsM(r.ops, ed ? ed.op : "Prelevement bancaire") + "</select></div></div>" +
           "<div class='ligne'><div><label>Catégorie</label><select id='rgC'>" + optsM(r.categories, ed ? ed.cat : "AUTRE") + "</select></div><div><label>Compte (vide = tous)</label><select id='rgK'>" + optsM(B.map(function (c) { return c.nom; }), ed ? ed.compte : "", "— tous —") + "</select></div></div>" +
           "<div class='ligne'><button class='bouton' id='rgOk'>💾 Enregistrer</button>" + (ed ? "<button class='bouton second' id='rgDel'>🗑️ Supprimer</button><button class='bouton second' id='rgX'>Annuler</button>" : "") + "</div></div>";
@@ -5668,7 +5668,7 @@
       if ($("abAsX")) $("abAsX").onclick = function () { AUD.assoc = null; var y = window.scrollY; afficherAudit("banque"); window.scrollTo(0, y); };
       if ($("abAsOk")) $("abAsOk").onclick = function () { var x = R.anomalies[+$("abAsOk").getAttribute("data-i")], k = +$("abAsS").value; associer(x, R.absents.filter(function (z) { return z.k === k; })[0]); };
       Array.prototype.forEach.call(document.querySelectorAll("[data-abr]"), function (b) { b.onclick = function () { var x = R.anomalies[+b.getAttribute("data-abr")];
-        AUD.motif = x.lib.replace(/\s*-?\s*Ref No.*$/i, "").replace(/\d{6,}/g, "").trim().substring(0, 40); AUD.edit = null; afficherAudit("regles"); }; });
+        AUD.motif = x.lib.replace(/\s*-?\s*Ref No.*$/i, "").replace(/\d{6,}/g, "").replace(/[-–·:]+/g, " ").trim().split(/\s+/).slice(0, 2).join(" "); AUD.edit = null; afficherAudit("regles"); }; });
     }
   }
   /* ---------- 🕘 Aperçus : 5 dernières opérations (repliable, sans encombrer) ---------- */
