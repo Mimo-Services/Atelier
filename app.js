@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-28 MU";
+  var VERSION_APP = "2026-11-28 MY";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -140,7 +140,7 @@
       catch (e) { throw new Error("Réponse illisible du serveur (déploiement à jour ? accès « Tout le monde » ?)"); }
       surReponseSecurite(j);
       return j;
-    }, function (e) { clearTimeout(t); throw e; });
+    }, function (e) { clearTimeout(t); if (e && (e.name === "AbortError" || /aborted/i.test(String(e.message || "")))) throw new Error("Le serveur n'a pas répondu à temps. L'opération continue sans doute sur le serveur : patientez 1 à 2 minutes puis recommencez (rien n'est fait deux fois)."); throw e; });
   }
 
   /* ---------- Règles de production (copie de celles du script, pour l'affichage) ---------- */
@@ -5525,6 +5525,7 @@
       h += "<div class='carte pleine'><h3>Résultat · " + esc(R.compte) + "</h3>" + (R.avertissement ? "<div class='carte ko' style='margin:0 0 6px;padding:8px'>⚠️ " + esc(R.avertissement) + "</div>" : "") + (R.lien ? "<div class='info' style='margin:0 0 4px'>📎 <a href='" + esc(R.lien) + "' target='_blank' rel='noopener'>Copie du relevé gardée dans Drive</a></div>" : "") + "<table>" +
         (R.associees && R.associees.length ? "<tr><td colspan='2' style='background:rgba(46,125,50,.12)'>✔️ <b>Résolues dans cette session (" + R.associees.length + ")</b><br><small>" + R.associees.map(esc).join("<br>") + "</small></td></tr>" : "") +
         (R.inscritsAuto && R.inscritsAuto.length ? "<tr><td colspan='2' style='background:rgba(46,125,50,.12)'>🔁 <b>" + R.inscritsAuto.length + " frais bancaire(s) inscrit(s) automatiquement dans Base</b><br><small>" + R.inscritsAuto.map(esc).join("<br>") + "</small></td></tr>" : "") +
+        (R.inscritsReste ? "<tr><td colspan='2'><small>⏳ " + R.inscritsReste + " autre(s) frais seront inscrits à la prochaine comparaison (temps limité).</small></td></tr>" : "") +
         (R.inscritsErreurs && R.inscritsErreurs.length ? "<tr><td colspan='2' style='background:rgba(198,40,40,.12)'>⛔ <b>Frais non inscrits (" + R.inscritsErreurs.length + ")</b><br><small>" + R.inscritsErreurs.map(esc).join("<br>") + "</small></td></tr>" : "") +
         (R.inscritsDevise && R.recurrents && R.recurrents.length ? "<tr><td colspan='2'><small>Compte en " + esc(R.inscritsDevise) + " : frais reconnus à inscrire avec le bouton « Inscrire » (taux de change à indiquer).</small></td></tr>" : "") +
         "<tr><td>Période comparée</td><td class='v'>" + esc(R.du) + " → " + esc(R.au) + " (" + R.nb + " lignes" + (R.ignorees ? ", " + R.ignorees + " antérieures au début de Base ignorées" : "") + ")</td></tr>" +
