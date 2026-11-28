@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-28 MZ";
+  var VERSION_APP = "2026-11-28 NA";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5436,7 +5436,9 @@
         var h = "<div class='carte pleine'><h3>📥 Audit bancaire · période à auditer " + (duMin ? "du " + fr(duMin) + " " : "") + "jusqu'au samedi " + fr(E.semaine) + "</h3><div class='info'>La semaine en cours sera demandée samedi prochain. " + nOk + " / " + E.comptes.length + " compte(s) traité(s)." +
           (E.enCours ? " ⏳ Audit automatique en cours (rapport par notification)." : E.dernierAuto ? " Dernier audit automatique : " + dateCourte(E.dernierAuto) + "." : "") +
           " Dès que tous les relevés sont déposés, l'audit se lance seul en arrière-plan.</div>" +
-          "<button class='bouton second' id='ahGo' style='width:auto;margin:6px 0 0'" + (E.comptes.some(function (c) { return c.depot && c.depot.statut === "Déposé"; }) ? "" : " disabled") + ">▶️ Lancer l'audit automatique maintenant</button></div>";
+          (E.enCours ? "<div class='info' style='margin:6px 0 0;color:#ffb74d'><b>⏳ Audit en cours en arrière-plan…</b> rapport par notification à la fin.</div>" :
+          "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'>" + (E.comptes.some(function (c) { return c.depot && c.depot.statut === "Déposé"; }) ? "<button class='bouton' id='ahGo' style='width:auto;margin:0'>▶️ Auditer les relevés en attente</button>" : "") +
+          (E.comptes.some(function (c) { return c.depot && !/^(Sans relevé|Aucun mouvement)$/.test(c.depot.statut); }) ? "<button class='bouton second' id='ahTous' style='width:auto;margin:0'>🔄 Réanalyser tous les relevés de la semaine</button>" : "") + "</div>") + "</div>";
         h += E.comptes.map(function (c, i) { var d = c.depot, st = !d ? "⏳ à déposer" : d.statut === "Sans relevé" ? "⏭️ sans relevé" : d.statut === "Aucun mouvement" ? "🚫 aucun mouvement (audité)" : d.statut === "Déposé" ? "📄 déposé, en attente d'audit" : d.statut === "Erreur" ? "⛔ erreur" : audACorr(d) ? "<b style='color:#ff8a80'>⚠️ " + (d.anomalies ? audNbAnom(d) + " anomalie(s) à corriger" : "à corriger (↻ réanalyser pour le détail)") + "</b>" : "✅ " + d.statut.toLowerCase();
           if (!d && c.aJour) st = "✅ à jour (audité jusqu'au " + fr(String(c.auditDu ? (function () { var x = new Date(c.auditDu + "T12:00:00"); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); })() : "")) + ")";
           var aCor = audACorr(d), SP = audSuspensDe(E, c.nom);
@@ -5455,7 +5457,8 @@
           if (r.confirmerNumero) { if (confirm(r.titre + "\n\n" + r.message)) envoyerH(Object.assign({}, q, { confirmeNumero: true }), ok, ko); else dessinerH(E); return; }
           if (r.confirmerContinuite) { if (confirm(r.titre + "\n\n" + r.message)) envoyerH(Object.assign({}, q, { forcerContinuite: true }), ok, ko); else dessinerH(E); return; }
           if (!r.ok) { alert("⛔ " + (r.titre || "") + "\n" + (r.message || "")); if (ko) ko(); return; } if (r.message) alert("✅ " + r.message); dessinerH(r); if (ok) ok(r); }, function (e) { alert("⛔ " + e.message); if (ko) ko(); }); };
-        $("ahGo").onclick = function () { if (confirm("Lancer maintenant l'audit automatique des relevés déposés ?")) envoyerH({ op: "lancer" }); };
+        if ($("ahGo")) $("ahGo").onclick = function () { if (confirm("Lancer maintenant l'audit des relevés déposés en attente ?")) { this.disabled = true; this.textContent = "⏳ Lancement…"; envoyerH({ op: "lancer" }); } };
+        if ($("ahTous")) $("ahTous").onclick = function () { if (confirm("Réanalyser en arrière-plan TOUS les relevés déposés cette semaine (y compris ceux déjà audités) ?\nRapport par notification à la fin.")) { this.disabled = true; this.textContent = "⏳ Lancement…"; envoyerH({ op: "lancer", tous: true }); } };
         Array.prototype.forEach.call(document.querySelectorAll("[data-ahp]"), function (b) { b.onclick = function () { var c = E.comptes[+b.getAttribute("data-ahp")]; if (confirm(c.nom + " : pas de relevé cette semaine ?")) envoyerH({ op: "passer", compte: c.nom }); }; });
         Array.prototype.forEach.call(document.querySelectorAll("[data-ahsp]"), function (b) { b.onclick = function () { var k = b.getAttribute("data-ahsp").split("|");
           var x = (E.suspens || []).filter(function (z) { return z.nom === k[0] && z.semaine === k[1]; })[0]; if (x) ouvrirAuditDepot(x, b); }; });
