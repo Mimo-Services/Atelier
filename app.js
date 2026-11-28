@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-28 MT";
+  var VERSION_APP = "2026-11-28 MU";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5524,6 +5524,9 @@
       var dv = R.devise || "";
       h += "<div class='carte pleine'><h3>Résultat · " + esc(R.compte) + "</h3>" + (R.avertissement ? "<div class='carte ko' style='margin:0 0 6px;padding:8px'>⚠️ " + esc(R.avertissement) + "</div>" : "") + (R.lien ? "<div class='info' style='margin:0 0 4px'>📎 <a href='" + esc(R.lien) + "' target='_blank' rel='noopener'>Copie du relevé gardée dans Drive</a></div>" : "") + "<table>" +
         (R.associees && R.associees.length ? "<tr><td colspan='2' style='background:rgba(46,125,50,.12)'>✔️ <b>Résolues dans cette session (" + R.associees.length + ")</b><br><small>" + R.associees.map(esc).join("<br>") + "</small></td></tr>" : "") +
+        (R.inscritsAuto && R.inscritsAuto.length ? "<tr><td colspan='2' style='background:rgba(46,125,50,.12)'>🔁 <b>" + R.inscritsAuto.length + " frais bancaire(s) inscrit(s) automatiquement dans Base</b><br><small>" + R.inscritsAuto.map(esc).join("<br>") + "</small></td></tr>" : "") +
+        (R.inscritsErreurs && R.inscritsErreurs.length ? "<tr><td colspan='2' style='background:rgba(198,40,40,.12)'>⛔ <b>Frais non inscrits (" + R.inscritsErreurs.length + ")</b><br><small>" + R.inscritsErreurs.map(esc).join("<br>") + "</small></td></tr>" : "") +
+        (R.inscritsDevise && R.recurrents && R.recurrents.length ? "<tr><td colspan='2'><small>Compte en " + esc(R.inscritsDevise) + " : frais reconnus à inscrire avec le bouton « Inscrire » (taux de change à indiquer).</small></td></tr>" : "") +
         "<tr><td>Période comparée</td><td class='v'>" + esc(R.du) + " → " + esc(R.au) + " (" + R.nb + " lignes" + (R.ignorees ? ", " + R.ignorees + " antérieures au début de Base ignorées" : "") + ")</td></tr>" +
         (R.alignees ? "<tr><td colspan='2' class='info'>📅 " + R.alignees + " date(s) de Base alignée(s) sur le relevé</td></tr>" : "") +
         "<tr><td>✅ Pointées (dans Base)</td><td class='v'>" + R.pointees.length + "</td></tr><tr><td>🔁 Prélèvements récurrents</td><td class='v'>" + R.recurrents.length + "</td></tr>" +
