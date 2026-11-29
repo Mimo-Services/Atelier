@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NL";
+  var VERSION_APP = "2026-11-29 NM";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5329,7 +5329,8 @@
   // Période imprimée en tête du relevé (« Relevé du 20/11/2026 A 28/11/2026 », « De 13 août 2026 au 28 nov. 2026 ») : { du, au } ou null.
   function relPeriode(txt) {
     var D = "(\\d{1,2}[\\s\\/.\\-]*(?:[A-Za-zéûÉÛ]{3,9}\\.?|\\d{1,2})[\\s\\/.\\-]*\\d{2,4})";
-    var m = String(txt || "").match(new RegExp("\\b(?:du|de|from|p[ée]riode\\s*:?)\\s*" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "i"));
+    var m = String(txt || "").match(new RegExp("\\b(?:du|de|from|p[ée]riode\\s*:?)\\s*" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "i"))
+      || String(txt || "").match(new RegExp("(?:p[ée]riode|period|relev[ée]\\s+(?:du|de))[^\\d]{0,40}?" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "i"));   // « Période du relevé 13/08/2026 À 27/11/2026 » (UBA)
     var sep = function (x) { return x.replace(/(\d)([A-Za-zéûÉÛ])/g, "$1 $2").replace(/([A-Za-zéûÉÛ.])(\d)/g, "$1 $2").replace(/\s+/g, " "); };
     if (!m) return null; var du = relDate(sep(m[1])), au = relDate(sep(m[2]));
     return du && au && du <= au ? { du: du, au: au } : null;
@@ -5568,6 +5569,7 @@
         " · débits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.debit; }, 0)) + " · crédits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.credit; }, 0)) +
           " <button class='bouton second' id='abFx' style='width:auto;display:inline-block;margin:0 0 0 6px;padding:2px 8px'>✕ Retirer le fichier</button>" +
           (AUD.fusion ? "<br>📎 " + AUD.fusion.fichiers.length + " relevés réunis : " + esc(AUD.fusion.fichiers.join(" · ")) + (AUD.fusion.doublons ? " · " + AUD.fusion.doublons + " ligne(s) en commun comptée(s) une seule fois" : "") + " · copie Drive non gardée (plusieurs fichiers)" : "") : esc(AUD.msg || "Le fichier est lu sur l'appareil ; seules les lignes (date, libellé, montants) sont envoyées.")) + "</div>" +
+      audFichCouvHtml() +
       "<label>📅 Période à auditer <span class='info'>(facultatif : vide = tout le relevé)</span></label><div class='ligne' style='gap:6px'><input type='date' id='abDu' value='" + esc(AUD.du || "") + "'><input type='date' id='abAu' value='" + esc(AUD.au || "") + "'>" +
         (AUD.du || AUD.au ? "<button class='bouton second' id='abPx' style='width:auto;margin:6px 0 0'>✕</button>" : "") + "</div>" +
       "<div class='info' id='abPi'>" + esc(audPeriodeInfo()) + (AUD.relPeriode && !AUD.lignes ? " <a href='" + esc(AUD.relPeriode.url) + "' target='_blank' rel='noopener'>📎 " + esc(AUD.relPeriode.nom) + "</a>" : "") + "</div>" +
@@ -5645,6 +5647,7 @@
       if (!k || (AUD.cv && AUD.cv.k === k) || AUD.cvEnCours === k) return;
       AUD.cvEnCours = k;
       api({ api: "audit", op: "memCouverture", compte: AUD.compte, du: AUD.du || "", au: AUD.au || "" }, 60000).then(function (r) { AUD.cvEnCours = ""; AUD.cv = { k: k, c: (r.couvertures || [])[0] };
+        if (AUD.lignes && !AUD.res && AUD.compte + "|" + (AUD.du || "") + "|" + (AUD.au || "") === k) { afficherAudit(); return; }
         if ($("abCv") && AUD.compte + "|" + (AUD.du || "") + "|" + (AUD.au || "") === k) $("abCv").innerHTML = couvHtml(AUD.cv.c, "Relevés en mémoire pour " + AUD.compte + (AUD.du || AUD.au ? " (période choisie)" : " (depuis le début de Base)")); },
         function () { AUD.cvEnCours = ""; if ($("abCv")) $("abCv").innerHTML = ""; });
     })();
@@ -5668,13 +5671,15 @@
           afficherAudit(); },
           function (e) { AUD.msg = "⛔ " + e.message; afficherAudit(); });
     };
-    $("abImp").onclick = function () {
+    $("abImp").onclick = function (ev, tout) {
       var b = this, nOk = 0, err = [], nT = 0; b.disabled = true;
       var info = function (t) { AUD.msg = t; if ($("abI")) $("abI").textContent = t; b.textContent = t; };
       info("⏳ Recherche des relevés dans Drive…");
-      api({ api: "audit", op: "memImport", compte: AUD.compte || "" }, 120000).then(function (r) {
+      api({ api: "audit", op: "memImport", compte: AUD.compte || "", tout: !!tout }, 120000).then(function (r) {
         var F = r.fichiers || []; nT = F.length;
-        if (!F.length) { alert("✅ Tous les relevés de Drive" + (AUD.compte ? " pour " + AUD.compte : "") + " sont déjà en mémoire." + (AUD.cv && AUD.cv.c ? "\n\n" + couvTxt(AUD.cv.c).couvert + "\n" + couvTxt(AUD.cv.c).manque : "")); afficherAudit(); return; }
+        if (!F.length) { var relire = confirm("✅ Tous les relevés de Drive" + (AUD.compte ? " pour " + AUD.compte : "") + " sont déjà en mémoire." + (AUD.cv && AUD.cv.c ? "\n\n" + couvTxt(AUD.cv.c).couvert + "\n" + couvTxt(AUD.cv.c).manque : "") +
+            "\n\nSi une période paraît fausse (relevé lu avant la correction de la lecture des dates), touchez OK pour les relire tous. Sinon : Annuler.");
+          AUD.msg = ""; if (relire) { AUD.cv = null; $("abImp").onclick(null, true); } else afficherAudit(); return; }
         return F.reduce(function (pr, f, i) { return pr.then(function () {
           info("⏳ " + (i + 1) + "/" + F.length + " · " + f.compte + " · " + f.nom);
           return api({ api: "audit", op: "memFichier", id: f.id }, 120000).then(function (x) {
@@ -5718,6 +5723,8 @@
         return; }
       var LP = perso ? audLignesPeriode() : AUD.lignes;
       if (!LP.length) { alert("⛔ Aucune ligne du relevé dans la période choisie."); return; }
+      var VC = audFichCouv(); if (VC && VC.manque.length) { var frc = function (x) { return String(x || "").split("-").reverse().join("/"); };
+        if (!confirm("❌ Période manquante : " + VC.manque.map(function (t) { return t.du === t.au ? "le " + frc(t.du) : "du " + frc(t.du) + " au " + frc(t.au); }).join(" ; ") + ".\n\nCes jours ne seront pas comparés. Lancer l'audit quand même ?")) return; }
       $("abGo").disabled = true; $("abGo").textContent = "⏳ Mise à jour du compte depuis Base, puis comparaison…";
       var yA = window.scrollY, tidA = tacheNouvelle("audit", "Audit du compte", AUD.compte);
       api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: LP, periodeManuelle: perso, du: AUD.du || "", au: AUD.au || "", periodeDu: (AUD.lus || []).map(function (x) { return x.du; }).filter(String).sort()[0] || "", memoriser: AUD.depuisDepot ? [] : (AUD.lus || []), fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
@@ -6020,6 +6027,29 @@
       (C.fichiers.length ? "<details style='margin-top:4px'><summary class='info' style='cursor:pointer;margin:0'>Voir les fichiers en mémoire (" + C.fichiers.length + ")</summary>" +
         C.fichiers.map(function (f) { return "<div class='info' style='margin:2px 0'>• du " + esc(fr(f.du)) + " au " + esc(fr(f.au)) + " · " + (f.url ? "<a href='" + esc(f.url) + "' target='_blank' rel='noopener'>" + esc(f.fichier) + "</a>" : esc(f.fichier)) + " (" + f.n + " lignes)</div>"; }).join("") + "</details>" : "") + "</div>";
   }
+  // 📄 Vérification du fichier déposé : période qu'il couvre (imprimée, sinon 1re / dernière opération) + avec la mémoire, ce qui manque encore.
+  function isoPlus(iso, n) { var d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function audFichCouv() {
+    if (!AUD.lignes || !AUD.lus || !AUD.lus.length) return null;
+    var F = AUD.lus.map(function (x) { var ds = x.lignes.map(function (l) { return String(l.d || ""); }).filter(String).sort();
+      return { fichier: x.fichier, du: x.du || ds[0] || "", au: x.au || ds[ds.length - 1] || "", imprime: !!(x.du && x.au) }; }).filter(function (x) { return x.du && x.au; });
+    var C = AUD.cv && AUD.cv.c, ref = { du: AUD.du || (C ? C.du : ""), au: AUD.au || (C ? C.au : "") };
+    if (!ref.du || !ref.au) { ref.du = F.map(function (x) { return x.du; }).sort()[0]; ref.au = F.map(function (x) { return x.au; }).sort().pop(); }
+    var R = F.map(function (x) { return { du: x.du, au: x.au }; }).concat(C ? C.couvert : []).map(function (x) { return { du: x.du < ref.du ? ref.du : x.du, au: x.au > ref.au ? ref.au : x.au }; })
+      .filter(function (x) { return x.du <= x.au; }).sort(function (a, b) { return a.du < b.du ? -1 : 1; }), U = [];
+    R.forEach(function (x) { var d = U[U.length - 1]; if (d && x.du <= isoPlus(d.au, 1)) { if (x.au > d.au) d.au = x.au; } else U.push({ du: x.du, au: x.au }); });
+    var M = [], j = ref.du; U.forEach(function (c) { if (c.du > j) M.push({ du: j, au: isoPlus(c.du, -1) }); if (isoPlus(c.au, 1) > j) j = isoPlus(c.au, 1); }); if (j <= ref.au) M.push({ du: j, au: ref.au });
+    return { fichiers: F, ref: ref, couvert: U, manque: M, compte: AUD.compte, avecMemoire: !!C };
+  }
+  function audFichCouvHtml() {
+    var V = audFichCouv(); if (!V) return "";
+    var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, iv = function (L) { return L.map(function (t) { return t.du === t.au ? "le " + fr(t.du) : "du " + fr(t.du) + " au " + fr(t.au); }).join(" ; "); };
+    return "<div style='margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--fond);border:1px solid " + (V.manque.length ? "#ffb74d" : "#2e7d32") + "'><div class='info' style='margin:0 0 2px'>📄 Vérification du fichier avant l'audit</div>" +
+      V.fichiers.map(function (f) { return "<div>📄 " + esc(f.fichier) + " couvre <b>du " + esc(fr(f.du)) + " au " + esc(fr(f.au)) + "</b> <span class='info' style='margin:0'>(" + (f.imprime ? "période imprimée sur le relevé" : "d'après ses opérations : période imprimée non lue") + ")</span></div>"; }).join("") +
+      "<div style='margin-top:2px'>" + (V.avecMemoire ? "Avec les relevés en mémoire, la période " : "La période ") + "du " + esc(fr(V.ref.du)) + " au " + esc(fr(V.ref.au)) + " : </div>" +
+      (V.manque.length ? "<div style='color:#ffb74d;font-weight:700'>❌ Période manquante : " + esc(iv(V.manque)) + ".</div><div class='info' style='margin:2px 0 0'>👉 Ajoutez le relevé de " + esc(V.compte) + " pour " + (V.manque.length > 1 ? "chacune de ces périodes" : "cette période") + ", ou réduisez la période à auditer. Vous pouvez aussi lancer l'audit maintenant : les jours manquants ne seront pas comparés.</div>"
+        : "<div style='color:#81c784;font-weight:700'>✅ Toute la période est couverte : vous pouvez lancer l'audit.</div>") + "</div>";
+  }
   // 📅 Audit bancaire : période choisie à la main (lignes du relevé filtrées avant la comparaison).
   function audLignesPeriode() { return (AUD.lignes || []).filter(function (l) { return (!AUD.du || String(l.d) >= AUD.du) && (!AUD.au || String(l.d) <= AUD.au); }); }
   function audPeriodeInfo() {
@@ -6027,7 +6057,7 @@
     var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, P = "du " + (AUD.du ? fr(AUD.du) : "début du relevé") + " au " + (AUD.au ? fr(AUD.au) : "fin du relevé");
     if (!AUD.lignes) return "Période choisie : " + P + (AUD.du && AUD.au ? ". « Comparer » utilisera les relevés déjà en mémoire ; s'il en manque, l'app vous dira lequel déposer." : ". Indiquez aussi l'autre date, ou choisissez le relevé.");
     var L = audLignesPeriode(), d0 = AUD.lignes.reduce(function (m, l) { return !m || l.d < m ? l.d : m; }, ""), d1 = AUD.lignes.reduce(function (m, l) { return l.d > m ? l.d : m; }, "");
-    return "Période choisie : " + P + " → " + L.length + " ligne(s) sur " + AUD.lignes.length + ((AUD.du && AUD.du < d0) || (AUD.au && AUD.au > d1) ? " · ⚠️ le relevé ne couvre pas toute la période (" + fr(d0) + " → " + fr(d1) + ")" : "");
+    return "Période choisie : " + P + " → " + L.length + " ligne(s) du fichier sur " + AUD.lignes.length + ".";
   }
   // ⏱️ Tâches longues : chrono, étape, barre %, temps restant estimé, bouton « Interrompre » (panneau flottant en bas de l'écran).
   var TCH = { app: {}, fond: [], vus: {}, decal: 0, poll: null, horloge: null, stop: {}, attente: 0 };
