@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NC";
+  var VERSION_APP = "2026-11-29 NE";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -391,10 +391,13 @@
   }
   function ctlAction(q, b, txt) {
     if (b) { b.disabled = true; b.textContent = "⏳…"; }
-    return api(Object.assign({ api: "controles" }, q), 300000).then(function (r) { if (!r.ok) { alert("⛔ " + (r.titre || "") + "\n" + (r.message || "")); if (b) { b.disabled = false; b.textContent = txt || "OK"; } return; }
-      alert((r.titre ? r.titre + "\n" : "") + (r.message || "")); afficherControles(true); }, function (e) { alert("⛔ " + e.message); if (b) { b.disabled = false; b.textContent = txt || "OK"; } });
+    var tid = q.op === "general" ? tacheNouvelle("ctrlGeneral", "Contrôle général", q.du || q.au ? (q.du || "…") + " → " + (q.au || "…") : "tout l'historique") : "";
+    if (tid) q = Object.assign({ tache: tid }, q);
+    return api(Object.assign({ api: "controles" }, q), 360000).then(function (r) { if (tid) tacheTerminee(tid); if (!r.ok) { alert("⛔ " + (r.titre || "") + "\n" + (r.message || "")); if (b) { b.disabled = false; b.textContent = txt || "OK"; } return; }
+      alert((r.titre ? r.titre + "\n" : "") + (r.message || "")); afficherControles(true); }, function (e) { if (tid) tacheTerminee(tid); alert("⛔ " + e.message); if (b) { b.disabled = false; b.textContent = txt || "OK"; } });
   }
   function rendreCtl(r, enCache) {
+    if (!enCache) tachesFond(r.taches);
     var fr = function (s) { return String(s || "").split("-").reverse().join("/"); };
     var nT = r.technique ? (r.technique.absentes || []).length + (r.technique.doubles || []).length : 0;
     if (["general", "banques", "production", "achats"].indexOf(CTL.onglet) >= 0) CTL.onglet = "corriger";
@@ -5432,13 +5435,14 @@
         $("vueListe").innerHTML = h; montrer("vueListe");
         Array.prototype.forEach.call(document.querySelectorAll("[data-anc]"), function (b) { b.onclick = function () { ouvrirAuditDepot(L[+b.getAttribute("data-anc")], b); }; });
         Array.prototype.forEach.call(document.querySelectorAll("[data-anr]"), function (b) { b.onclick = function () { b.disabled = true; b.textContent = "⏳…";
-          var cR = L[+b.getAttribute("data-anr")]; api({ api: "audit", op: "reanalyser", compte: cR.nom, semaine: cR.semaine || "" }, 240000).then(function () { afficherAudit("anomalies"); }, function (e) { alert("⛔ " + e.message); b.disabled = false; }); }; });
+          var cR = L[+b.getAttribute("data-anr")], tidR = tacheNouvelle("audit", "Audit du compte", cR.nom); api({ api: "audit", op: "reanalyser", compte: cR.nom, semaine: cR.semaine || "", tache: tidR }, 360000).then(function () { tacheTerminee(tidR); afficherAudit("anomalies"); }, function (e) { var st = tacheArretDemande(tidR); tacheTerminee(tidR); alert((st ? "⏹ " : "⛔ ") + e.message); b.disabled = false; }); }; });
       }, function (e) { $("vueListe").innerHTML = "<div class='carte'><p class='info'>⛔ " + esc(e.message) + " (réseau nécessaire)</p></div>"; });
       return;
     }
     if (AUD.vue === "hebdo") {   // 📥 Relevés de la semaine : un dépôt par compte bancaire ; audit automatique quand tout est là
       $("vueListe").innerHTML = "<div class='carte pleine'><h3>📥 Relevés de la semaine</h3><p class='info'>⏳ Chargement…</p></div>"; montrer("vueListe");
       var dessinerH = function (E) {
+        tachesFond(E.taches); if (E.enCours) { TCH.attente = Date.now() + 120000; tacheSonder(4000); }   // la tâche démarre dans quelques secondes
         var nOk = E.comptes.filter(function (c) { return c.depot; }).length;
         var fr = function (s) { return String(s || "").split("-").reverse().join("/"); }, AF = E.comptes.filter(function (c) { return !c.aJour; }), duMin = AF.map(function (c) { return c.auditDu; }).filter(String).sort()[0];
         nOk = E.comptes.filter(function (c) { return c.depot || c.aJour; }).length;
@@ -5447,7 +5451,9 @@
           " Dès que tous les relevés sont déposés, l'audit se lance seul en arrière-plan.</div>" +
           (E.enCours ? "<div class='info' style='margin:6px 0 0;color:#ffb74d'><b>⏳ Audit en cours en arrière-plan…</b> rapport par notification à la fin.</div>" :
           "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'>" + (E.comptes.some(function (c) { return c.depot && c.depot.statut === "Déposé"; }) ? "<button class='bouton' id='ahGo' style='width:auto;margin:0'>▶️ Auditer les relevés en attente</button>" : "") +
-          (E.comptes.some(function (c) { return c.depot && !/^(Sans relevé|Aucun mouvement)$/.test(c.depot.statut); }) ? "<button class='bouton second' id='ahTous' style='width:auto;margin:0'>🔄 Réanalyser tous les relevés de la semaine</button>" : "") + "</div>") + "</div>";
+          (E.interrompu ? "<button class='bouton' id='ahRep' style='width:auto;margin:0'>▶️ Reprendre la réanalyse</button>" : "") +
+          (E.comptes.some(function (c) { return c.depot && !/^(Sans relevé|Aucun mouvement)$/.test(c.depot.statut); }) ? "<button class='bouton second' id='ahTous' style='width:auto;margin:0'>🔄 " + (E.interrompu ? "Tout réanalyser depuis le début" : "Réanalyser tous les relevés de la semaine") + "</button>" : "") + "</div>" +
+          (E.interrompu ? "<div class='info' style='margin:6px 0 0;color:#ffb74d'>⏹ Réanalyse interrompue : " + E.interrompu + " relevé(s) déjà réanalysé(s), résultats gardés.</div>" : "")) + "</div>";
         h += E.comptes.map(function (c, i) { var d = c.depot, st = !d ? "⏳ à déposer" : d.statut === "Sans relevé" ? "⏭️ sans relevé" : d.statut === "Aucun mouvement" ? "🚫 aucun mouvement (audité)" : d.statut === "Déposé" ? "📄 déposé, en attente d'audit" : d.statut === "Erreur" ? "⛔ erreur" : audACorr(d) ? "<b style='color:#ff8a80'>⚠️ " + (d.anomalies ? audNbAnom(d) + " anomalie(s) à corriger" : "à corriger (↻ réanalyser pour le détail)") + "</b>" : "✅ " + d.statut.toLowerCase();
           if (!d && c.aJour) st = "✅ à jour (audité jusqu'au " + fr(String(c.auditDu ? (function () { var x = new Date(c.auditDu + "T12:00:00"); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); })() : "")) + ")";
           var aCor = audACorr(d), SP = audSuspensDe(E, c.nom);
@@ -5467,6 +5473,7 @@
           if (r.confirmerContinuite) { if (confirm(r.titre + "\n\n" + r.message)) envoyerH(Object.assign({}, q, { forcerContinuite: true }), ok, ko); else dessinerH(E); return; }
           if (!r.ok) { alert("⛔ " + (r.titre || "") + "\n" + (r.message || "")); if (ko) ko(); return; } if (r.message) alert("✅ " + r.message); dessinerH(r); if (ok) ok(r); }, function (e) { alert("⛔ " + e.message); if (ko) ko(); }); };
         if ($("ahGo")) $("ahGo").onclick = function () { if (confirm("Lancer maintenant l'audit des relevés déposés en attente ?")) { this.disabled = true; this.textContent = "⏳ Lancement…"; envoyerH({ op: "lancer" }); } };
+        if ($("ahRep")) $("ahRep").onclick = function () { this.disabled = true; this.textContent = "⏳ Reprise…"; envoyerH({ op: "lancer", tous: true, reprendre: true }); };
         if ($("ahTous")) $("ahTous").onclick = function () { if (confirm("Réanalyser en arrière-plan TOUS les relevés déposés cette semaine (y compris ceux déjà audités) ?\nRapport par notification à la fin.")) { this.disabled = true; this.textContent = "⏳ Lancement…"; envoyerH({ op: "lancer", tous: true }); } };
         Array.prototype.forEach.call(document.querySelectorAll("[data-ahp]"), function (b) { b.onclick = function () { var c = E.comptes[+b.getAttribute("data-ahp")]; if (confirm(c.nom + " : pas de relevé cette semaine ?")) envoyerH({ op: "passer", compte: c.nom }); }; });
         Array.prototype.forEach.call(document.querySelectorAll("[data-ahsp]"), function (b) { b.onclick = function () { var k = b.getAttribute("data-ahsp").split("|");
@@ -5594,11 +5601,11 @@
     $("abGo").onclick = function () {
       if (!AUD.compte) { alert("⛔ Choisissez le compte bancaire du relevé."); return; }
       $("abGo").disabled = true; $("abGo").textContent = "⏳ Mise à jour du compte depuis Base, puis comparaison…";
-      var yA = window.scrollY;
-      api({ api: "audit", op: "analyser", compte: AUD.compte, fichier: AUD.fichier, lignes: AUD.lignes, fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 300000).then(function (r) {
-        AUD.confirmeNumero = false;
+      var yA = window.scrollY, tidA = tacheNouvelle("audit", "Audit du compte", AUD.compte);
+      api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: AUD.lignes, fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
+        tacheTerminee(tidA); AUD.confirmeNumero = false; if (r && r.interrompu) setTimeout(function () { alert("⏹ " + r.interrompu); }, 300);
         if (r && r.confirmerNumero) { if (confirm(r.titre + "\n\n" + r.message)) { AUD.confirmeNumero = true; $("abGo").disabled = false; $("abGo").click(); } else afficherAudit(); return; } if (r && r.ok) { if (r.lien) { AUD.lien = r.lien; AUD.fichierData = null; } else if (AUD.lien) r.lien = AUD.lien; } AUD.res = r; afficherAudit(); if (AUD.garderPos) window.scrollTo(0, yA); AUD.garderPos = false; },
-        function (e) { alert("⛔ " + e.message); afficherAudit(); });
+        function (e) { var st = tacheArretDemande(tidA); tacheTerminee(tidA); alert((st ? "⏹ " : "⛔ ") + e.message); afficherAudit(); });
     };
     if (R && $("abIns")) $("abIns").onclick = function () {
       var ch = Array.prototype.filter.call(document.querySelectorAll(".abR"), function (c) { return c.checked; }).map(function (c) { return R.recurrents[+c.getAttribute("data-i")]; });
@@ -5868,6 +5875,74 @@
   /* ---------- Fiches (étape 5) : PDF gardés sur l'appareil (lecture, impression, partage hors ligne) ---------- */
   function base64Blob(b64) { var bin = atob(b64), n = bin.length, u = new Uint8Array(n); for (var i = 0; i < n; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: "application/pdf" }); }
   function nomFichierPdf(f) { return String(f.nom).replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "-").substring(0, 120) + ".pdf"; }
+  // ⏱️ Tâches longues : chrono, étape, barre %, temps restant estimé, bouton « Interrompre » (panneau flottant en bas de l'écran).
+  var TCH = { app: {}, fond: [], vus: {}, decal: 0, poll: null, horloge: null, stop: {}, attente: 0 };
+  function tacheNouvelle(type, nom, detail) {
+    var id = type + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    TCH.app[id] = { id: id, type: type, nom: nom, detail: detail || "", debut: Date.now() + TCH.decal, etape: "Envoi au serveur…", pct: 0, estime: 0, local: true };
+    tacheRendre(); tacheSonder(1500); return id;
+  }
+  function tacheTerminee(id) { TCH.vus[id] = 1; delete TCH.app[id]; delete TCH.stop[id]; tacheRendre(); }
+  function tacheArretDemande(id) { return !!TCH.stop[id]; }
+  function tachesFond(L) { if (!L || !L.length) return; TCH.fond = L.filter(function (t) { return !TCH.app[t.id] && !TCH.vus[t.id]; }); tacheRendre(); tacheSonder(3000); }
+  function tacheActives() { return Object.keys(TCH.app).map(function (k) { return TCH.app[k]; }).concat(TCH.fond); }
+  function tacheSonder(ms) {
+    if (TCH.poll || !S.agent || !S.url) return;
+    TCH.poll = setTimeout(function () {
+      var ids = Object.keys(TCH.app);
+      api({ api: "taches", op: "etat", ids: ids.join(",") }, 20000).then(function (r) {
+        TCH.poll = null; if (r.maintenant) TCH.decal = r.maintenant - Date.now();
+        (r.taches || []).forEach(function (t) { if (TCH.app[t.id]) TCH.app[t.id] = Object.assign(TCH.app[t.id], t, { local: false }); });
+        TCH.fond = (r.taches || []).filter(function (t) { return !TCH.app[t.id] && !TCH.vus[t.id]; });
+        tacheRendre();
+        if (ids.length || TCH.fond.some(function (t) { return !t.fin; }) || Date.now() < TCH.attente) tacheSonder(3000);
+      }, function () { TCH.poll = null; if (Object.keys(TCH.app).length || TCH.fond.length) tacheSonder(6000); });
+    }, ms || 3000);
+  }
+  function tacheDuree(ms) { ms = Math.max(0, Math.round(ms / 1000)); var h = Math.floor(ms / 3600), m = Math.floor(ms % 3600 / 60), s = ms % 60; return (h ? h + ":" + (m < 10 ? "0" : "") : "") + m + ":" + (s < 10 ? "0" : "") + s; }
+  function tacheReste(t, ecoule) {
+    if (t.fin) return "";
+    var p = +t.pct || 0, proj = p >= 8 ? ecoule / (p / 100) : 0, tot = t.estime && proj ? (t.estime + proj) / 2 : t.estime || proj;
+    if (!tot) return "reste : estimation dès la 1re étape";
+    var r = tot - ecoule; return r > 5000 ? "reste ≈ " + tacheDuree(r) : "presque terminé…";
+  }
+  function tacheRendre() {
+    var L = tacheActives(), P = $("tchP");
+    if (!L.length) { if (P) P.remove(); if (TCH.horloge) { clearInterval(TCH.horloge); TCH.horloge = null; } return; }
+    if (!P) {
+      P = document.createElement("div"); P.id = "tchP";
+      P.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:50;max-width:440px;margin:0 auto;display:flex;flex-direction:column;gap:8px";
+      document.body.appendChild(P);
+      P.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-tchs]"), f = ev.target.closest("[data-tchf]");
+        if (f) { var idf = f.getAttribute("data-tchf"); TCH.vus[idf] = 1; TCH.fond = TCH.fond.filter(function (t) { return t.id !== idf; }); tacheRendre(); return; }
+        if (!b) return;
+        var id = b.getAttribute("data-tchs"), t = tacheActives().filter(function (x) { return x.id === id; })[0]; if (!t) return;
+        if (!confirm("Interrompre « " + t.nom + (t.detail ? " · " + t.detail : "") + " » ?\n\nLa tâche s'arrête à la fin de l'étape en cours (« " + t.etape + " ») et garde ce qui est déjà fait.")) return;
+        TCH.stop[id] = 1; t.stop = true; tacheRendre();
+        api({ api: "taches", op: "stop", id: id, ids: Object.keys(TCH.app).join(",") }, 20000).then(function () { tacheSonder(1000); }, function (e) { delete TCH.stop[id]; t.stop = false; tacheRendre(); alert("⛔ " + e.message); });
+      });
+    }
+    if (!TCH.horloge) TCH.horloge = setInterval(tacheRendre, 1000);
+    var now = Date.now() + TCH.decal, V = L.filter(function (t) { return !TCH.vus[t.id]; });
+    var chrono = function (t) { var ec = (t.fin || now) - t.debut; return "⏱️ écoulé " + tacheDuree(ec) + (t.fin ? "" : " · " + tacheReste(t, ec)) + (t.estime && !t.fin ? " · durée habituelle ≈ " + tacheDuree(t.estime) : ""); };
+    var sig = JSON.stringify(V.map(function (t) { return [t.id, t.etape, t.pct, t.fin, t.etat, !!(t.stop || TCH.stop[t.id]), t.local]; }));
+    if (sig === TCH.sig && P.childNodes.length) {   // seul le chrono change : le reste n'est pas redessiné (un clic en cours n'est pas perdu)
+      V.forEach(function (t) { var e = P.querySelector("[data-tche='" + t.id + "']"); if (e) e.textContent = chrono(t); }); return; }
+    TCH.sig = sig;
+    P.innerHTML = V.map(function (t) {
+      var ec = (t.fin || now) - t.debut, pct = t.fin && !t.etat ? 100 : Math.max(0, Math.min(100, +t.pct || 0)), arret = t.stop || TCH.stop[t.id];
+      var coul = t.etat === "interrompue" ? "var(--orange)" : t.etat ? "var(--rouge)" : t.fin ? "var(--vert)" : "var(--cuivre)";
+      return "<div class='carte' style='margin:0;box-shadow:0 6px 24px rgba(0,0,0,.45);border-color:" + coul + "'>" +
+        "<div class='ligne' style='justify-content:space-between;gap:6px'><b>⏱️ " + esc(t.nom) + (t.detail ? " · " + esc(t.detail) : "") + "</b>" +
+        (t.fin && !t.local && !TCH.app[t.id] ? "<button class='bouton second' data-tchf='" + esc(t.id) + "' style='width:auto;margin:0;padding:2px 10px'>✕</button>" : "") + "</div>" +
+        "<div style='height:8px;border-radius:4px;background:var(--fond);margin:8px 0 6px;overflow:hidden'><div style='height:100%;width:" + pct + "%;background:" + coul + ";transition:width .6s'></div></div>" +
+        "<div class='info' style='margin:0'>" + pct + " % · " + esc(t.etape || "") + "</div>" +
+        "<div class='info' style='margin:2px 0 0' data-tche='" + esc(t.id) + "'>" + esc(chrono(t)) + "</div>" +
+        (t.fin ? "" : "<button class='bouton second' data-tchs='" + esc(t.id) + "' style='margin:8px 0 0'" + (arret ? " disabled" : "") + ">" + (arret ? "⏹ Arrêt demandé… fin de l'étape en cours" : "⏹ Interrompre") + "</button>") +
+        "</div>";
+    }).join("");
+  }
   function api(corps, delai) {
     var c = { agent: S.agent.nom, code: S.agent.code }; Object.keys(corps).forEach(function (k) { c[k] = corps[k]; });
     return requete(S.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", body: JSON.stringify(c) }, delai || DELAI_DONNEES)
