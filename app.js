@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NI";
+  var VERSION_APP = "2026-11-29 NJ";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -401,7 +401,8 @@
     var fr = function (s) { return String(s || "").split("-").reverse().join("/"); };
     var nT = r.technique ? (r.technique.absentes || []).length + (r.technique.doubles || []).length : 0;
     if (["general", "banques", "production", "achats"].indexOf(CTL.onglet) >= 0) CTL.onglet = "corriger";
-    var nCor = r.general.length + r.banques.length + r.caisses.length + r.production.length + r.achats.length;
+    var AB = r.anomBanque || [], EB = r.ecartsBanque || [];
+    var nCor = r.general.length + AB.length + r.caisses.length + r.production.length + r.achats.length;
     var O = [["corriger", "⚠️ À corriger", nCor], ["audbanque", "🏦 Audit bancaire", (r.relevesManquants || []).length], ["audcaisse", "💵 Audit de caisse", 0],
              ["technique", "⚙️ État technique", nT], ["histo", "🗂️ Historique", 0]];
     var h = "<div class='carte pleine'><h3>🛡️ Contrôles · " + r.total + " point(s) à traiter</h3><div class='info'>" + (r.dernier ? "Dernier contrôle général : " + esc(r.dernier) : "Aucun contrôle général") + " · contrôle automatique chaque nuit vers 1 h" +
@@ -410,7 +411,7 @@
     var carte = function (titre, corps, rouge) { return "<div class='carte'" + (rouge ? " style='border-color:#c62828'" : "") + "><b>" + titre + "</b>" + corps + "</div>"; };
     var btTraiter = function (src, cle, elt, an) { return "<button class='bouton second' data-ctt='" + esc(JSON.stringify({ source: src, cle: cle, elt: elt, anomalie: an })) + "' style='width:auto;margin:4px 0 0'>✅ Traité (commentaire)</button>"; };
     var COR = CTL.onglet === "corriger";
-    if (COR) h += "<div class='carte pleine'><div class='info'>Aller à : " + [["ctsE", "⚠️ Erreurs banque", (r.erreursBanque || []).length], ["ctsG", "📋 Contrôle général", r.general.length], ["ctsB", "🏦 Relevés bancaires", r.banques.length], ["ctsC", "💵 Caisses", r.caisses.length], ["ctsP", "🏭 Production", r.production.length], ["ctsA", "🛒 Achats", r.achats.length]]
+    if (COR) h += "<div class='carte pleine'><div class='info'>Aller à : " + [["ctsE", "⚠️ Erreurs banque", (r.erreursBanque || []).length], ["ctsG", "📋 Contrôle général", r.general.length], ["ctsB", "🏦 Anomalies bancaires", AB.length], ["ctsC", "💵 Caisses", r.caisses.length], ["ctsP", "🏭 Production", r.production.length], ["ctsA", "🛒 Achats", r.achats.length]]
       .map(function (x) { return "<a href='#' data-cts='" + x[0] + "' style='margin-right:10px'>" + x[1] + " <b style='color:" + (x[2] ? "#ff8a80" : "#81c784") + "'>" + x[2] + "</b></a>"; }).join("") + "</div></div>";
     if (COR && (r.erreursBanque || []).length) {
       h += "<div class='sect' id='ctsE'>⚠️ Erreurs banque (" + r.erreursBanque.length + ")</div>";
@@ -448,13 +449,27 @@
       });
     }
     if (COR) {
-      h += "<div class='sect' id='ctsB'>🏦 Relevés bancaires à corriger (" + r.banques.length + ")</div>";
+      h += "<div class='sect' id='ctsB'>🏦 Anomalies bancaires (" + AB.length + ")</div>";
       if ((r.relevesManquants || []).length) h += carte("⏳ Relevés de la semaine manquants", "<div class='info'>" + esc(r.relevesManquants.join(", ")) + "</div><button class='bouton second' id='ctH' style='width:auto;margin:4px 0 0'>📥 Relevés de la semaine</button>");
-      if (!r.banques.length) h += carte("✅ Aucun relevé en anomalie", "");
-      r.banques.forEach(function (x, i) { var A = x.depot.anomalies;
-        h += carte("🏦 " + esc(x.nom) + " <span class='info' style='margin:0'>· semaine du " + esc(fr(x.semaine)) + "</span>", "<div class='info' style='margin:2px 0'>Relevé du " + esc(x.depot.du) + " au " + esc(x.depot.au) + " · " +
-          (A ? (A.releve.length + A.base.length) + " anomalie(s) · écart " + (A.ecart === null ? "—" : gnf(A.ecart)) : esc(x.depot.statut + " · " + x.depot.resultat)) + "</div>" + (A ? audListeAnom(A) : "") +
-          "<button class='bouton' data-ctk='" + i + "' style='width:auto;margin:4px 0 0'>🔧 Corriger</button>", true); });
+      if (!AB.length && !EB.some(function (e) { return Math.abs(e.ecart || 0) > 1; })) h += carte("✅ Aucune anomalie bancaire", "<div class='info'>Chaque audit (même partiel) ajoute ici ses anomalies ; elles restent jusqu'à leur correction.</div>");
+      var cptsB = []; AB.forEach(function (x) { if (cptsB.indexOf(x.compte) < 0) cptsB.push(x.compte); }); EB.forEach(function (e) { if (Math.abs(e.ecart || 0) > 1 && cptsB.indexOf(e.compte) < 0) cptsB.push(e.compte); });
+      cptsB.forEach(function (cpt) {
+        var E = EB.filter(function (e) { return e.compte === cpt; })[0], Lc = AB.filter(function (x) { return x.compte === cpt; });
+        h += "<div class='carte pleine' style='border-color:#c62828'><div class='ligne' style='justify-content:space-between;flex-wrap:wrap'><b>🏦 " + esc(cpt) + " · " + Lc.length + " anomalie(s)</b>" +
+          (E ? "<span class='info' style='margin:0'>Écart au " + esc(fr(E.soldeAu)) + " (recalculé) : <b style='color:" + (Math.abs(E.ecart || 0) > 1 ? "#ff8a80" : "#81c784") + "'>" + gnf(E.ecart) + "</b>" + (E.ecartAudit !== undefined && Math.round(E.ecartAudit) !== Math.round(E.ecart) ? " (audit : " + gnf(E.ecartAudit) + ")" : "") + "</span>" : "") + "</div>" +
+          (E && Math.abs(E.ecart || 0) > 1 ? "<div class='info' style='margin:2px 0'>Somme des lignes « sur le relevé seul » : " + gnf(Lc.filter(function (x) { return x.sens === "Relevé seul"; }).reduce(function (t, x) { return t + x.m; }, 0)) + " · « dans Base seule » : " + gnf(Lc.filter(function (x) { return x.sens === "Base seule"; }).reduce(function (t, x) { return t + x.m; }, 0)) + "</div>" : "");
+        Lc.forEach(function (x) { var i = AB.indexOf(x), rel = x.sens === "Relevé seul";
+          var cand = AB.filter(function (z) { return z.compte === cpt && z.sens !== x.sens && (z.m < 0) === (x.m < 0); })
+            .sort(function (a, b) { return Math.abs(Math.abs(a.m) - Math.abs(x.m)) - Math.abs(Math.abs(b.m) - Math.abs(x.m)); });
+          h += "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between;gap:8px'><span>" + (rel ? "⚠️ <b>Sur le relevé, absente de Base</b>" : "❓ <b>Dans Base, absente du relevé</b>") + "<br>" + esc(fr(x.d)) + " · " + esc(x.lib) + "</span>" +
+            "<b style='white-space:nowrap;color:" + (x.m < 0 ? "#ff8a80" : "#81c784") + "'>" + gnf(x.m) + "</b></div>" + (x.note ? "<div class='info' style='margin:2px 0;color:#ffb74d'>" + esc(x.note) + "</div>" : "") +
+            "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:4px'>" +
+            (rel ? "<button class='bouton second' data-ctac='" + i + "' style='width:auto;margin:0;padding:4px 10px'>➕ Créer l'écriture</button><button class='bouton second' data-ctar='" + i + "' style='width:auto;margin:0;padding:4px 10px'>🔁 En faire un récurrent</button>" : "") +
+            (cand.length ? "<select id='ctAs" + i + "' style='width:auto;flex:1 1 220px;margin:0'>" + cand.map(function (z) { return "<option value='" + esc(z.cle) + "'>" + (Math.abs(Math.abs(z.m) - Math.abs(x.m)) <= 1 ? "= " : "≠ ") + esc(fr(z.d)) + " · " + esc(z.lib.substring(0, 50)) + " · " + gnf(z.m) + "</option>"; }).join("") + "</select>" +
+              "<button class='bouton second' data-ctaa='" + i + "' style='width:auto;margin:0;padding:4px 10px'>🔗 Associer</button>" : "") +
+            (!rel && !cand.length ? "<span class='info' style='margin:0'>Résolue toute seule à l'audit du relevé qui la contient, ou associez-la à une ligne du relevé.</span>" : "") + "</div></div>"; });
+        h += "</div>";
+      });
       h += "<div class='sect' id='ctsC'>💵 Comptages de caisse avec écart (" + r.caisses.length + ")</div>";
       if (!r.caisses.length) h += carte("✅ Aucun écart de caisse non traité", "");
       r.caisses.forEach(function (x) { h += carte("💵 " + esc(x.compte) + " · " + dateCourte(x.date), "<div class='info' style='margin:2px 0'>Compté " + gnf(x.compte_) + " · Base " + gnf(x.base) + " · écart <b>" + gnf(x.ecart) + "</b> · " + esc(x.agent) + (x.com ? " · " + esc(x.com) : "") + "</div>" +
@@ -511,6 +526,17 @@
       if (confirm("Rembourser " + mt + " de « " + src + " » vers « " + x.caisse + " » ?\nL'opération est inscrite tout de suite dans Base, sans validation.")) ctlAction({ op: "rembourser", cle: x.cle, source: src, montant: mt }, b, "💵 Rembourser maintenant"); }; });
     Q("[data-cteb]", function (b) { b.onclick = function () { var k = b.getAttribute("data-cteb").split("|"), x = r.erreursBanque[+k[0]], c = prompt((k[1] === "resolue" ? "Erreur banque résolue" : "Réclamation envoyée à la banque") + " : " + x.compte + "\n\nCommentaire (obligatoire) :"); if (!c || c.trim().length < 3) return; ctlAction({ op: "errbanque", cle: x.cle, etat: k[1], commentaire: c.trim() }, b, b.textContent); }; });
     Q("[data-ctk]", function (b) { b.onclick = function () { ouvrirAuditDepot(r.banques[+b.getAttribute("data-ctk")], b); }; });
+    Q("[data-ctaa]", function (b) { b.onclick = function () { var i = +b.getAttribute("data-ctaa"), x = AB[i], k = $("ctAs" + i).value, z = AB.filter(function (y) { return y.cle === k; })[0]; if (!z) return;
+      var R0 = x.sens === "Relevé seul" ? x : z, B0 = x.sens === "Relevé seul" ? z : x;
+      if (confirm("Associer :\n• relevé " + fr(R0.d) + " · " + R0.lib.substring(0, 60) + " · " + gnf(R0.m) + "\n• Base " + fr(B0.d) + " · " + B0.lib.substring(0, 60) + " · " + gnf(B0.m) + "\n\nLa date de la ligne de Base devient celle du relevé (" + fr(R0.d) + ")." + (Math.abs(Math.abs(R0.m) - Math.abs(B0.m)) > 1 ? "\n⚠️ Montants différents." : "")))
+        ctlAction({ op: "anomAssocier", cleR: R0.cle, cleB: B0.cle }, b, "🔗 Associer"); }; });
+    Q("[data-ctar]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctar")];
+      AUD.motif = x.lib.replace(/\s*-?\s*Ref No.*$/i, "").replace(/\d{6,}/g, "").replace(/[-–·:]+/g, " ").trim().split(/\s+/).slice(0, 2).join(" "); AUD.edit = null; afficherAudit("regles"); }; });
+    Q("[data-ctac]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctac")];
+      var ouvrir = function () { var cF = ((S.fin && S.fin.comptes) || []).concat((S.treso && S.treso.comptes) || []).filter(function (c) { return String(c.nom).toUpperCase() === String(x.compte).toUpperCase() && c.societe; })[0];
+        formulaireFin({ type: "Opération constatée", op: x.m < 0 ? "Prelevement bancaire" : "Credit bancaire", societe: cF ? cF.societe : "", compte: x.compte, devise: (cF && cF.devise) || "GNF", montant: Math.abs(x.m),
+          objet: "Relevé : " + x.lib.substring(0, 150), categorie: "", dateEffet: new Date(x.d + "T12:00:00").getTime(), anomBanque: x.cle }); };
+      if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); }); }; });
     Q("[data-ctt]", function (b) { b.onclick = function () { var o = JSON.parse(b.getAttribute("data-ctt")), c = prompt("Traité : " + o.elt + "\n" + o.anomalie + "\n\nCommentaire (obligatoire) :"); if (!c || c.trim().length < 3) return; ctlAction(Object.assign({ op: "traiter", commentaire: c.trim() }, o), b, "✅ Traité (commentaire)"); }; });
   }
   function droitProjets() { return !!(S.agent && (droitRep() || (S.formulaires && S.formulaires.droits && S.formulaires.droits.comptable))); }
@@ -2186,6 +2212,7 @@
         mode: on("ffModeB") ? v("ffMode") : t === "Dépense de caisse" ? "Espèces" : "", compte: t === "Facture d'achat" ? "" : v("ffCpt"), contrepartie: on("ffCtpB") ? v("ffCtp") : "",
         beneficiaire: on("ffBenB") ? v("ffBen") : "", commentaire: v("ffCom"), personnel: t === "Paiement RH" ? v("ffPers") : "", motifRH: t === "Paiement RH" ? v("ffMotRH") : "",
         categorie: achat && /^📦/.test(v("ffDest")) ? (/importée/.test(v("ffDest")) ? "Fourniture Importee" : "Fourniture Locale") : on("ffCatB") ? v("ffCat") : "", recu: on("ffRecuB") ? nb(v("ffRecu")) : on("ffEqB") ? nb(v("ffEq")) : 0, moisEffet: on("ffMoisB") ? v("ffMois") : "", dateEffet: on("ffEffB") ? v("ffEff") : "", fourTel: v("ffTel"), fourNif: v("ffNif"), fourRib: v("ffRib") };
+      if (src.anomBanque && !src.no) s.anomBanque = src.anomBanque;   // 📌 anomalie bancaire : résolue à la création
       var reglF = t === "Règlement fournisseur" && !achat && !estAvance();
       if (reglF) {
         var RC = regCoches();
@@ -5535,6 +5562,7 @@
     // Audit bancaire
     var R = AUD.res;
     h = "<div class='carte pleine'><h3>🔎 Audit bancaire</h3><label>Compte bancaire</label><select id='abC'>" + optsM(B.map(function (c) { return c.nom; }), AUD.compte, "— choisir —") + "</select>" +
+      (AUD.compte ? "<div id='abCv'>" + (AUD.cv && AUD.cv.k === AUD.compte + "|" + (AUD.du || "") + "|" + (AUD.au || "") ? couvHtml(AUD.cv.c, "Relevés en mémoire pour " + AUD.compte + (AUD.du || AUD.au ? " (période choisie)" : " (depuis le début de Base)")) : "<div class='info'>⏳ Relevés en mémoire…</div>") + "</div>" : "") +
       "<label>Relevé de la banque (Excel .xlsx conseillé, ou PDF)</label><input id='abF' type='file' multiple accept='.xlsx,.xls,.csv,.pdf,application/pdf'><div class='info' style='margin:2px 0'>Un ou plusieurs relevés du même compte (sélection multiple) : les lignes communes ne sont comptées qu'une fois.</div>" +
       "<div class='info' id='abI'>" + (AUD.lignes ? "📄 " + esc(AUD.fichier) + " : " + AUD.lignes.length + " ligne(s) lue(s), du " + esc(AUD.lignes.reduce(function (m, l) { return !m || l.d < m ? l.d : m; }, "")) + " au " + esc(AUD.lignes.reduce(function (m, l) { return l.d > m ? l.d : m; }, "")) +
         " · débits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.debit; }, 0)) + " · crédits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.credit; }, 0)) +
@@ -5561,10 +5589,12 @@
         (R.soldeReleve !== null ? "<tr style='border-top:2px solid var(--bord)'><td><b>Solde relevé au " + esc(R.soldeAu.split("-").reverse().join("/")) + "</b></td><td class='v'><b>" + gnf(R.soldeReleve) + " " + esc(dv) + "</b></td></tr>" +
           "<tr><td><b>Solde Base au " + esc(R.soldeAu.split("-").reverse().join("/")) + "</b></td><td class='v'><b>" + (R.soldeBase === null ? "—" : gnf(R.soldeBase) + " " + esc(dv)) + "</b></td></tr>" +
           "<tr><td><b>Écart</b></td><td class='v'><b style='color:" + (Math.abs(R.ecart || 0) > 0.5 ? "#c62828" : "#2e7d32") + "'>" + (R.ecart === null ? "—" : gnf(R.ecart)) + "</b></td></tr>" : "") + "</table></div>";
+      if (R.couverture && (R.couverture.manque.length || R.memoire)) h += "<div class='carte pleine'><h3>🧠 Relevés de la période auditée</h3>" + couvHtml(R.couverture) + (R.couverture.manque.length ? "<div class='info'>Les jours manquants n'ont pas pu être comparés : leurs anomalies éventuelles n'apparaissent pas encore.</div>" : "") + "</div>";
       if (R.ecartAnterieur) { var EA = R.ecartAnterieur, frd = function (x) { return String(x || "").split("-").reverse().join("/"); };
         h += "<div class='carte pleine' style='border-color:#ffb74d'><h3>🔎 Écart antérieur à ce relevé</h3><div class='info' style='margin:2px 0'>Toutes les lignes de ce relevé sont dans Base : l'écart de <b style='color:#ff8a80'>" + gnf(EA.ecart) + " " + esc(dv) + "</b> existait déjà avant le " + esc(frd(R.du)) + ".</div>" +
           "<div style='margin:6px 0'>📅 Période à auditer : <b>du " + esc(frd(EA.debut)) + " au " + esc(frd(EA.fin)) + "</b>" + (EA.debut > EA.fin ? " (l'écart vient d'une ligne déjà auditée : refaites l'audit précédent)" : "") + "</div>" +
-          (EA.releve ? "<div class='info' style='margin:2px 0'>📎 Relevé déjà reçu qui couvre " + (EA.releve.partiel ? "une partie de " : "") + "cette période : <a href='" + esc(EA.releve.url) + "' target='_blank' rel='noopener'>" + esc(EA.releve.nom) + "</a><br>Téléchargez-le puis choisissez-le ci-dessus et « Comparer avec Base » : les lignes manquantes apparaîtront dans « Sur le relevé, absentes de Base ».</div>"
+          (EA.couverture ? couvHtml(EA.couverture, "Relevés disponibles pour cette période") : "") +
+          (EA.couverture ? "" : EA.releve ? "<div class='info' style='margin:2px 0'>📎 Relevé déjà reçu qui couvre " + (EA.releve.partiel ? "une partie de " : "") + "cette période : <a href='" + esc(EA.releve.url) + "' target='_blank' rel='noopener'>" + esc(EA.releve.nom) + "</a><br>Téléchargez-le puis choisissez-le ci-dessus et « Comparer avec Base » : les lignes manquantes apparaîtront dans « Sur le relevé, absentes de Base ».</div>"
             : "<div class='info' style='margin:2px 0;color:#ffb74d'>📥 Aucun relevé reçu pour cette période : demandez à la banque le relevé <b>du " + esc(frd(EA.debut)) + " au " + esc(frd(EA.fin)) + "</b>.</div>") +
           (EA.debut <= EA.fin ? "<button class='bouton second' id='abEaP' data-du='" + esc(EA.debut) + "' data-au='" + esc(EA.fin) + "' style='width:auto;margin:6px 0 0'>📅 Auditer cette période</button>" : "") + "</div>"; }
       if (R.recurrents.length) h += "<div class='carte pleine'><h3>🔁 Prélèvements récurrents (" + R.recurrents.length + ")</h3><div class='info'>À inscrire d'office dans Base (opération constatée). Total " + gnf(R.recurrents.reduce(function (t, x) { return t + x.montant; }, 0)) + ".</div>" +
@@ -5603,7 +5633,15 @@
       if (R.pointees.length) h += "<details class='carte pleine'><summary><b>✅ Lignes pointées (" + R.pointees.length + ")</b></summary>" + R.pointees.map(function (x) { return "<div style='border-top:1px solid var(--bord);padding:3px 0;font-size:13px'>" + esc(x.d) + " · " + esc(x.lib) + " · <b>" + gnf(x.montant) + "</b><div class='info' style='margin:0'>↔ " + esc(x.base) + "</div></div>"; }).join("") + "</details>";
     }
     $("vueListe").innerHTML = h; montrer("vueListe");
-    $("abC").onchange = function () { AUD.compte = this.value; AUD.res = null; };
+    (function () {   // couverture : chargée une fois par compte + période
+      var k = AUD.compte ? AUD.compte + "|" + (AUD.du || "") + "|" + (AUD.au || "") : "";
+      if (!k || (AUD.cv && AUD.cv.k === k) || AUD.cvEnCours === k) return;
+      AUD.cvEnCours = k;
+      api({ api: "audit", op: "memCouverture", compte: AUD.compte, du: AUD.du || "", au: AUD.au || "" }, 60000).then(function (r) { AUD.cvEnCours = ""; AUD.cv = { k: k, c: (r.couvertures || [])[0] };
+        if ($("abCv") && AUD.compte + "|" + (AUD.du || "") + "|" + (AUD.au || "") === k) $("abCv").innerHTML = couvHtml(AUD.cv.c, "Relevés en mémoire pour " + AUD.compte + (AUD.du || AUD.au ? " (période choisie)" : " (depuis le début de Base)")); },
+        function () { AUD.cvEnCours = ""; if ($("abCv")) $("abCv").innerHTML = ""; });
+    })();
+    $("abC").onchange = function () { AUD.compte = this.value; AUD.res = null; afficherAudit(); };
     $("abF").onchange = function () {
       var F = Array.prototype.slice.call(this.files || []); if (!F.length) return;
       AUD.res = null; AUD.lignes = null; AUD.fichier = F.map(function (f) { return f.name; }).join(" + "); AUD.fichierData = null; AUD.lien = ""; AUD.fusion = null;
@@ -5626,7 +5664,7 @@
       info("⏳ Recherche des relevés dans Drive…");
       api({ api: "audit", op: "memImport", compte: AUD.compte || "" }, 120000).then(function (r) {
         var F = r.fichiers || []; nT = F.length;
-        if (!F.length) { alert("✅ Tous les relevés de Drive" + (AUD.compte ? " pour " + AUD.compte : "") + " sont déjà en mémoire."); afficherAudit(); return; }
+        if (!F.length) { alert("✅ Tous les relevés de Drive" + (AUD.compte ? " pour " + AUD.compte : "") + " sont déjà en mémoire." + (AUD.cv && AUD.cv.c ? "\n\n" + couvTxt(AUD.cv.c).couvert + "\n" + couvTxt(AUD.cv.c).manque : "")); afficherAudit(); return; }
         return F.reduce(function (pr, f, i) { return pr.then(function () {
           info("⏳ " + (i + 1) + "/" + F.length + " · " + f.compte + " · " + f.nom);
           return api({ api: "audit", op: "memFichier", id: f.id }, 120000).then(function (x) {
@@ -5637,8 +5675,14 @@
             });
           }).then(function () { nOk++; }, function (e) { err.push(f.compte + " · " + f.nom + " : " + e.message); });
         }); }, Promise.resolve()).then(function () {
-          alert("🧠 " + nOk + "/" + nT + " relevé(s) gardé(s) en mémoire." + (err.length ? "\n\n⛔ Non lus (" + err.length + ") :\n" + err.slice(0, 15).join("\n") : "") + "\n\nChoisissez maintenant une période : l'audit se fera sans fichier.");
-          AUD.msg = ""; afficherAudit(); });
+          AUD.cv = null; var cpts = F.map(function (f) { return f.compte; }).filter(function (c, i, t) { return t.indexOf(c) === i; });
+          return api({ api: "audit", op: "memCouverture", comptes: cpts.join("|"), du: AUD.du || "", au: AUD.au || "" }, 120000).then(function (rc) {
+            var fr = function (x) { return String(x || "").split("-").reverse().join("/"); };
+            var lignesC = (rc.couvertures || []).map(function (C) { var T = couvTxt(C); return "🏦 " + C.compte + "\n   " + T.couvert + "\n   " + (C.manque.length ? "❌ " : "") + T.manque; });
+            alert("🧠 " + nOk + "/" + nT + " relevé(s) gardé(s) en mémoire." + (err.length ? "\n\n⛔ Non lus (" + err.length + ") :\n" + err.slice(0, 15).join("\n") : "") +
+              "\n\n" + lignesC.join("\n\n") + "\n\nPour chaque période manquante : déposez le relevé correspondant (ou demandez-le à la banque).");
+          }, function () { alert("🧠 " + nOk + "/" + nT + " relevé(s) gardé(s) en mémoire." + (err.length ? "\n\n⛔ Non lus :\n" + err.slice(0, 15).join("\n") : "")); }).then(function () { AUD.msg = ""; afficherAudit(); });
+        });
       }).catch(function (e) { alert("⛔ " + e.message); AUD.msg = ""; afficherAudit(); });
     };
     var majP = function () { AUD.du = $("abDu").value || ""; AUD.au = $("abAu").value || ""; if (AUD.du && AUD.au && AUD.au < AUD.du) { alert("⛔ La fin doit suivre le début."); $("abAu").value = AUD.au = ""; } AUD.res = null; afficherAudit(); };
@@ -5666,8 +5710,8 @@
       if (!LP.length) { alert("⛔ Aucune ligne du relevé dans la période choisie."); return; }
       $("abGo").disabled = true; $("abGo").textContent = "⏳ Mise à jour du compte depuis Base, puis comparaison…";
       var yA = window.scrollY, tidA = tacheNouvelle("audit", "Audit du compte", AUD.compte);
-      api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: LP, periodeManuelle: perso, memoriser: AUD.depuisDepot ? [] : (AUD.lus || []), fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
-        tacheTerminee(tidA); AUD.confirmeNumero = false; if (r && r.interrompu) setTimeout(function () { alert("⏹ " + r.interrompu); }, 300);
+      api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: LP, periodeManuelle: perso, du: AUD.du || "", au: AUD.au || "", memoriser: AUD.depuisDepot ? [] : (AUD.lus || []), fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
+        tacheTerminee(tidA); AUD.confirmeNumero = false; AUD.cv = null; if (r && r.interrompu) setTimeout(function () { alert("⏹ " + r.interrompu); }, 300);
         if (r && r.confirmerNumero) { if (confirm(r.titre + "\n\n" + r.message)) { AUD.confirmeNumero = true; $("abGo").disabled = false; $("abGo").click(); } else afficherAudit(); return; } if (r && r.ok) { if (r.lien) { AUD.lien = r.lien; AUD.fichierData = null; } else if (AUD.lien) r.lien = AUD.lien; } AUD.res = r; afficherAudit(); if (AUD.garderPos) window.scrollTo(0, yA); AUD.garderPos = false; },
         function (e) { var st = tacheArretDemande(tidA); tacheTerminee(tidA); alert((st ? "⏹ " : "⛔ ") + e.message); afficherAudit(); });
     };
@@ -5949,6 +5993,22 @@
       x.L.forEach(function (l) { var k = cle(l); vus[k] = (vus[k] || 0) + 1; if (vus[k] > (garde[k] || 0)) { garde[k] = vus[k]; out.push(l); } }); });
     out.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
     return { lignes: out, doublons: tot - out.length };
+  }
+  // 🧠 Couverture des relevés en mémoire : « couvrent du … au … » / « période manquante : du … au … » / fichiers (dépliable).
+  function couvTxt(C) {
+    var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, iv = function (L) { return L.map(function (t) { return t.du === t.au ? "le " + fr(t.du) : "du " + fr(t.du) + " au " + fr(t.au); }).join(" ; "); };
+    return { couvert: C.couvert.length ? "Les relevés disponibles couvrent la période " + iv(C.couvert) + "." : "Aucun relevé disponible pour la période du " + fr(C.du) + " au " + fr(C.au) + ".",
+      manque: C.manque.length ? "Période manquante : " + iv(C.manque) + "." : "✅ Toute la période du " + fr(C.du) + " au " + fr(C.au) + " est couverte." };
+  }
+  function couvHtml(C, titre) {
+    if (!C) return "";
+    var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, T = couvTxt(C);
+    return "<div style='margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--fond);border:1px solid " + (C.manque.length ? "#ffb74d" : "#2e7d32") + "'>" +
+      (titre ? "<div class='info' style='margin:0 0 2px'>" + esc(titre) + "</div>" : "") +
+      "<div>🧠 " + esc(T.couvert) + "</div><div style='color:" + (C.manque.length ? "#ffb74d" : "#81c784") + ";font-weight:700'>" + (C.manque.length ? "❌ " : "") + esc(T.manque) + "</div>" +
+      (C.manque.length ? "<div class='info' style='margin:2px 0 0'>👉 Déposez le relevé de " + esc(C.compte) + " pour " + (C.manque.length > 1 ? "chacune de ces périodes" : "cette période") + " (ou demandez-le à la banque).</div>" : "") +
+      (C.fichiers.length ? "<details style='margin-top:4px'><summary class='info' style='cursor:pointer;margin:0'>Voir les fichiers en mémoire (" + C.fichiers.length + ")</summary>" +
+        C.fichiers.map(function (f) { return "<div class='info' style='margin:2px 0'>• du " + esc(fr(f.du)) + " au " + esc(fr(f.au)) + " · " + (f.url ? "<a href='" + esc(f.url) + "' target='_blank' rel='noopener'>" + esc(f.fichier) + "</a>" : esc(f.fichier)) + " (" + f.n + " lignes)</div>"; }).join("") + "</details>" : "") + "</div>";
   }
   // 📅 Audit bancaire : période choisie à la main (lignes du relevé filtrées avant la comparaison).
   function audLignesPeriode() { return (AUD.lignes || []).filter(function (l) { return (!AUD.du || String(l.d) >= AUD.du) && (!AUD.au || String(l.d) <= AUD.au); }); }
