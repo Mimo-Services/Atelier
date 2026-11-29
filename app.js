@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NF";
+  var VERSION_APP = "2026-11-29 NH";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5538,7 +5538,10 @@
       "<label>Relevé de la banque (Excel .xlsx conseillé, ou PDF)</label><input id='abF' type='file' accept='.xlsx,.xls,.csv,.pdf,application/pdf'>" +
       "<div class='info' id='abI'>" + (AUD.lignes ? "📄 " + esc(AUD.fichier) + " : " + AUD.lignes.length + " ligne(s) lue(s), du " + esc(AUD.lignes.reduce(function (m, l) { return !m || l.d < m ? l.d : m; }, "")) + " au " + esc(AUD.lignes.reduce(function (m, l) { return l.d > m ? l.d : m; }, "")) +
         " · débits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.debit; }, 0)) + " · crédits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.credit; }, 0)) : esc(AUD.msg || "Le fichier est lu sur l'appareil ; seules les lignes (date, libellé, montants) sont envoyées.")) + "</div>" +
-      "<button class='bouton' id='abGo'" + (AUD.lignes ? "" : " disabled") + ">🔎 Comparer avec Base</button></div>";
+      "<label>📅 Période à auditer <span class='info'>(facultatif : vide = tout le relevé)</span></label><div class='ligne' style='gap:6px'><input type='date' id='abDu' value='" + esc(AUD.du || "") + "'><input type='date' id='abAu' value='" + esc(AUD.au || "") + "'>" +
+        (AUD.du || AUD.au ? "<button class='bouton second' id='abPx' style='width:auto;margin:6px 0 0'>✕</button>" : "") + "</div>" +
+      "<div class='info' id='abPi'>" + esc(audPeriodeInfo()) + (AUD.relPeriode && !AUD.lignes ? " <a href='" + esc(AUD.relPeriode.url) + "' target='_blank' rel='noopener'>📎 " + esc(AUD.relPeriode.nom) + "</a>" : "") + "</div>" +
+      "<button class='bouton' id='abGo'" + (AUD.lignes ? "" : " disabled") + ">🔎 Comparer avec Base" + (AUD.du || AUD.au ? " (période choisie)" : "") + "</button></div>";
     if (R) {
       var dv = R.devise || "";
       h += "<div class='carte pleine'><h3>Résultat · " + esc(R.compte) + "</h3>" + (R.avertissement ? "<div class='carte ko' style='margin:0 0 6px;padding:8px'>⚠️ " + esc(R.avertissement) + "</div>" : "") + (R.lien ? "<div class='info' style='margin:0 0 4px'>📎 <a href='" + esc(R.lien) + "' target='_blank' rel='noopener'>Copie du relevé gardée dans Drive</a></div>" : "") + "<table>" +
@@ -5555,6 +5558,12 @@
         (R.soldeReleve !== null ? "<tr style='border-top:2px solid var(--bord)'><td><b>Solde relevé au " + esc(R.soldeAu.split("-").reverse().join("/")) + "</b></td><td class='v'><b>" + gnf(R.soldeReleve) + " " + esc(dv) + "</b></td></tr>" +
           "<tr><td><b>Solde Base au " + esc(R.soldeAu.split("-").reverse().join("/")) + "</b></td><td class='v'><b>" + (R.soldeBase === null ? "—" : gnf(R.soldeBase) + " " + esc(dv)) + "</b></td></tr>" +
           "<tr><td><b>Écart</b></td><td class='v'><b style='color:" + (Math.abs(R.ecart || 0) > 0.5 ? "#c62828" : "#2e7d32") + "'>" + (R.ecart === null ? "—" : gnf(R.ecart)) + "</b></td></tr>" : "") + "</table></div>";
+      if (R.ecartAnterieur) { var EA = R.ecartAnterieur, frd = function (x) { return String(x || "").split("-").reverse().join("/"); };
+        h += "<div class='carte pleine' style='border-color:#ffb74d'><h3>🔎 Écart antérieur à ce relevé</h3><div class='info' style='margin:2px 0'>Toutes les lignes de ce relevé sont dans Base : l'écart de <b style='color:#ff8a80'>" + gnf(EA.ecart) + " " + esc(dv) + "</b> existait déjà avant le " + esc(frd(R.du)) + ".</div>" +
+          "<div style='margin:6px 0'>📅 Période à auditer : <b>du " + esc(frd(EA.debut)) + " au " + esc(frd(EA.fin)) + "</b>" + (EA.debut > EA.fin ? " (l'écart vient d'une ligne déjà auditée : refaites l'audit précédent)" : "") + "</div>" +
+          (EA.releve ? "<div class='info' style='margin:2px 0'>📎 Relevé déjà reçu qui couvre " + (EA.releve.partiel ? "une partie de " : "") + "cette période : <a href='" + esc(EA.releve.url) + "' target='_blank' rel='noopener'>" + esc(EA.releve.nom) + "</a><br>Téléchargez-le puis choisissez-le ci-dessus et « Comparer avec Base » : les lignes manquantes apparaîtront dans « Sur le relevé, absentes de Base ».</div>"
+            : "<div class='info' style='margin:2px 0;color:#ffb74d'>📥 Aucun relevé reçu pour cette période : demandez à la banque le relevé <b>du " + esc(frd(EA.debut)) + " au " + esc(frd(EA.fin)) + "</b>.</div>") +
+          (EA.debut <= EA.fin ? "<button class='bouton second' id='abEaP' data-du='" + esc(EA.debut) + "' data-au='" + esc(EA.fin) + "' style='width:auto;margin:6px 0 0'>📅 Auditer cette période</button>" : "") + "</div>"; }
       if (R.recurrents.length) h += "<div class='carte pleine'><h3>🔁 Prélèvements récurrents (" + R.recurrents.length + ")</h3><div class='info'>À inscrire d'office dans Base (opération constatée). Total " + gnf(R.recurrents.reduce(function (t, x) { return t + x.montant; }, 0)) + ".</div>" +
         "<button class='bouton' id='abIns'>✍️ Inscrire les lignes cochées dans Base</button><details><summary class='info' style='cursor:pointer'>Voir / décocher les lignes</summary>" + R.recurrents.map(function (x, i) { return "<label style='font-weight:400;display:flex;gap:8px;border-top:1px solid var(--bord);padding:4px 0'><input type='checkbox' class='abR' data-i='" + i + "' checked style='width:auto'><span style='flex:1'>" + esc(x.d) + " · " + esc(x.lib) + " <small class='info'>(" + esc(x.regle) + " → " + esc(x.cat) + ")</small></span><b>" + gnf(x.montant) + "</b></label>"; }).join("") +
         "</details></div>";
@@ -5598,15 +5607,21 @@
       relLireFichier(f).then(function (L) { if (!L.length) throw new Error("aucune opération reconnue dans ce fichier"); AUD.lignes = L; AUD.numero = L.numero || ""; AUD.depuisDepot = false; afficherAudit(); },
         function (e) { AUD.msg = "⛔ " + e.message; afficherAudit(); });
     };
+    var majP = function () { AUD.du = $("abDu").value || ""; AUD.au = $("abAu").value || ""; if (AUD.du && AUD.au && AUD.au < AUD.du) { alert("⛔ La fin doit suivre le début."); $("abAu").value = AUD.au = ""; } AUD.res = null; afficherAudit(); };
+    $("abDu").onchange = majP; $("abAu").onchange = majP;
+    if ($("abPx")) $("abPx").onclick = function () { AUD.du = AUD.au = ""; AUD.res = null; afficherAudit(); };
     $("abGo").onclick = function () {
       if (!AUD.compte) { alert("⛔ Choisissez le compte bancaire du relevé."); return; }
+      var perso = !!(AUD.du || AUD.au), LP = perso ? audLignesPeriode() : AUD.lignes;
+      if (!LP.length) { alert("⛔ Aucune ligne du relevé dans la période choisie."); return; }
       $("abGo").disabled = true; $("abGo").textContent = "⏳ Mise à jour du compte depuis Base, puis comparaison…";
       var yA = window.scrollY, tidA = tacheNouvelle("audit", "Audit du compte", AUD.compte);
-      api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: AUD.lignes, fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
+      api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: LP, periodeManuelle: perso, fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
         tacheTerminee(tidA); AUD.confirmeNumero = false; if (r && r.interrompu) setTimeout(function () { alert("⏹ " + r.interrompu); }, 300);
         if (r && r.confirmerNumero) { if (confirm(r.titre + "\n\n" + r.message)) { AUD.confirmeNumero = true; $("abGo").disabled = false; $("abGo").click(); } else afficherAudit(); return; } if (r && r.ok) { if (r.lien) { AUD.lien = r.lien; AUD.fichierData = null; } else if (AUD.lien) r.lien = AUD.lien; } AUD.res = r; afficherAudit(); if (AUD.garderPos) window.scrollTo(0, yA); AUD.garderPos = false; },
         function (e) { var st = tacheArretDemande(tidA); tacheTerminee(tidA); alert((st ? "⏹ " : "⛔ ") + e.message); afficherAudit(); });
     };
+    if ($("abEaP")) $("abEaP").onclick = function () { AUD.relPeriode = R.ecartAnterieur && R.ecartAnterieur.releve; AUD.du = this.getAttribute("data-du"); AUD.au = this.getAttribute("data-au"); AUD.res = null; AUD.lignes = null; AUD.fichier = ""; AUD.msg = "Choisissez le relevé qui couvre la période (lien ci-dessus), puis « Comparer avec Base »."; afficherAudit(); window.scrollTo(0, 0); };
     if (R && $("abIns")) $("abIns").onclick = function () {
       var ch = Array.prototype.filter.call(document.querySelectorAll(".abR"), function (c) { return c.checked; }).map(function (c) { return R.recurrents[+c.getAttribute("data-i")]; });
       if (!ch.length || !confirm("Inscrire " + ch.length + " prélèvement(s) dans Base (" + R.compte + ") ?")) return;
@@ -5875,6 +5890,15 @@
   /* ---------- Fiches (étape 5) : PDF gardés sur l'appareil (lecture, impression, partage hors ligne) ---------- */
   function base64Blob(b64) { var bin = atob(b64), n = bin.length, u = new Uint8Array(n); for (var i = 0; i < n; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: "application/pdf" }); }
   function nomFichierPdf(f) { return String(f.nom).replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "-").substring(0, 120) + ".pdf"; }
+  // 📅 Audit bancaire : période choisie à la main (lignes du relevé filtrées avant la comparaison).
+  function audLignesPeriode() { return (AUD.lignes || []).filter(function (l) { return (!AUD.du || String(l.d) >= AUD.du) && (!AUD.au || String(l.d) <= AUD.au); }); }
+  function audPeriodeInfo() {
+    if (!AUD.du && !AUD.au) return "";
+    var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, P = "du " + (AUD.du ? fr(AUD.du) : "début du relevé") + " au " + (AUD.au ? fr(AUD.au) : "fin du relevé");
+    if (!AUD.lignes) return "Période choisie : " + P + ". Choisissez le relevé qui couvre cette période.";
+    var L = audLignesPeriode(), d0 = AUD.lignes.reduce(function (m, l) { return !m || l.d < m ? l.d : m; }, ""), d1 = AUD.lignes.reduce(function (m, l) { return l.d > m ? l.d : m; }, "");
+    return "Période choisie : " + P + " → " + L.length + " ligne(s) sur " + AUD.lignes.length + ((AUD.du && AUD.du < d0) || (AUD.au && AUD.au > d1) ? " · ⚠️ le relevé ne couvre pas toute la période (" + fr(d0) + " → " + fr(d1) + ")" : "");
+  }
   // ⏱️ Tâches longues : chrono, étape, barre %, temps restant estimé, bouton « Interrompre » (panneau flottant en bas de l'écran).
   var TCH = { app: {}, fond: [], vus: {}, decal: 0, poll: null, horloge: null, stop: {}, attente: 0 };
   function tacheNouvelle(type, nom, detail) {
