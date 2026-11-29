@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NH";
+  var VERSION_APP = "2026-11-29 NI";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5648,7 +5648,18 @@
       if (!AUD.compte) { alert("⛔ Choisissez le compte bancaire du relevé."); return; }
       var perso = !!(AUD.du || AUD.au), memo = !AUD.lignes;
       if (memo) { var tidM = tacheNouvelle("audit", "Audit du compte", AUD.compte + " (mémoire)"); $("abGo").disabled = true; $("abGo").textContent = "⏳ Relevés en mémoire, puis comparaison…";
-        api({ api: "audit", op: "analyser", tache: tidM, compte: AUD.compte, depuisMemoire: true, du: AUD.du, au: AUD.au }, 360000).then(function (r) { tacheTerminee(tidM); AUD.res = r; afficherAudit(); },
+        api({ api: "audit", op: "analyser", tache: tidM, compte: AUD.compte, depuisMemoire: true, du: AUD.du, au: AUD.au }, 360000).then(function (r) { tacheTerminee(tidM);
+          if (r.manque) {   // relevés manquants : explication claire + audit possible sur la partie couverte
+            var fr = function (x) { return String(x || "").split("-").reverse().join("/"); };
+            var txt = "📥 " + r.compte + " · période demandée du " + fr(r.du) + " au " + fr(r.au) + "\n\n" +
+              "🧠 Relevés déjà en mémoire :\n" + (r.memoire.length ? r.memoire.map(function (m) { return "  • du " + fr(m.du) + " au " + fr(m.au) + " (" + m.fichier + ")"; }).join("\n") : "  • aucun") + "\n\n" +
+              "❌ Jours qu'aucun relevé ne couvre :\n" + r.trous.map(function (t) { return "  • " + (t.du === t.au ? "le " + fr(t.du) : "du " + fr(t.du) + " au " + fr(t.au)); }).join("\n") + "\n\n" +
+              "👉 À déposer : un relevé qui couvre " + r.trous.map(function (t) { return t.du === t.au ? "le " + fr(t.du) : "du " + fr(t.du) + " au " + fr(t.au); }).join(", et un autre qui couvre ") + ".\n" +
+              "(Si la banque n'a eu aucun mouvement ces jours-là, déposez quand même le relevé qui inclut ces dates : l'app saura qu'ils sont couverts.)";
+            if (r.couvert && confirm(txt + "\n\nAuditer dès maintenant la partie couverte, du " + fr(r.couvert.du) + " au " + fr(r.couvert.au) + " ?")) { AUD.du = r.couvert.du; AUD.au = r.couvert.au; afficherAudit(); setTimeout(function () { if ($("abGo")) $("abGo").click(); }, 200); return; }
+            if (!r.couvert) alert(txt);
+            afficherAudit(); return; }
+          AUD.res = r; afficherAudit(); },
           function (e) { var st = tacheArretDemande(tidM); tacheTerminee(tidM); alert((st ? "⏹ " : "⛔ ") + e.message); afficherAudit(); });
         return; }
       var LP = perso ? audLignesPeriode() : AUD.lignes;
