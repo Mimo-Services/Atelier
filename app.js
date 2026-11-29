@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NT";
+  var VERSION_APP = "2026-11-29 NU";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5337,7 +5337,8 @@
   function relPeriode(txt) {
     var D = "(\\d{1,2}[\\s\\/.\\-]*(?:[A-Za-zéûÉÛ]{3,9}\\.?|\\d{1,2})[\\s\\/.\\-]*\\d{2,4})";
     var m = String(txt || "").match(new RegExp("\\b(?:du|de|from|p[ée]riode\\s*:?)\\s*" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "i"))
-      || String(txt || "").match(new RegExp("(?:p[ée]riode|period|relev[ée]\\s+(?:du|de))[^\\d]{0,40}?" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "i"));   // « Période du relevé 13/08/2026 À 27/11/2026 » (UBA)
+      || String(txt || "").match(new RegExp("(?:p[ée]riode|period|relev[ée]\\s+(?:du|de))[^\\d]{0,40}?" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "i"))
+      || String(txt || "").match(new RegExp("(?:p[ée]riode|period)[^\\d]{0,40}?" + D + "[^\\d]{0,12}?" + D, "i"));   // UBA « Période du relevé … À … » ; BIG « Période du : Au 01/11/2026 27/11/2026 » (texte du PDF dans le désordre)
     var sep = function (x) { return x.replace(/(\d)([A-Za-zéûÉÛ])/g, "$1 $2").replace(/([A-Za-zéûÉÛ.])(\d)/g, "$1 $2").replace(/\s+/g, " "); };
     if (!m) return null; var du = relDate(sep(m[1])), au = relDate(sep(m[2]));
     return du && au && du <= au ? { du: du, au: au } : null;
