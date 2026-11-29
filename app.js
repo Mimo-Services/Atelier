@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NU";
+  var VERSION_APP = "2026-11-29 NV";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5335,13 +5335,17 @@
   }
   // Période imprimée en tête du relevé (« Relevé du 20/11/2026 A 28/11/2026 », « De 13 août 2026 au 28 nov. 2026 ») : { du, au } ou null.
   function relPeriode(txt) {
-    var D = "(\\d{1,2}[\\s\\/.\\-]*(?:[A-Za-zéûÉÛ]{3,9}\\.?|\\d{1,2})[\\s\\/.\\-]*\\d{2,4})";
-    var m = String(txt || "").match(new RegExp("\\b(?:du|de|from|p[ée]riode\\s*:?)\\s*" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "i"))
-      || String(txt || "").match(new RegExp("(?:p[ée]riode|period|relev[ée]\\s+(?:du|de))[^\\d]{0,40}?" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "i"))
-      || String(txt || "").match(new RegExp("(?:p[ée]riode|period)[^\\d]{0,40}?" + D + "[^\\d]{0,12}?" + D, "i"));   // UBA « Période du relevé … À … » ; BIG « Période du : Au 01/11/2026 27/11/2026 » (texte du PDF dans le désordre)
-    var sep = function (x) { return x.replace(/(\d)([A-Za-zéûÉÛ])/g, "$1 $2").replace(/([A-Za-zéûÉÛ.])(\d)/g, "$1 $2").replace(/\s+/g, " "); };
-    if (!m) return null; var du = relDate(sep(m[1])), au = relDate(sep(m[2]));
-    return du && au && du <= au ? { du: du, au: au } : null;
+    txt = String(txt || "").normalize("NFC");
+    // Date : 01/11/2026, 01-08-2026, 14 nov. 2026… (séparateurs obligatoires : un n° de compte « 00400-06039 » n'est pas une date)
+    var D = "(\\b\\d{1,2}(?:[\\/.\\-]\\d{1,2}[\\/.\\-]|\\s*[A-Za-zéûÉÛ]{3,9}\\.?\\s*|\\s+\\d{1,2}\\s+)\\d{2,4}\\b)";
+    var R = [new RegExp("\\b(?:du|de|from|p[ée]riode\\s*:?)\\s*" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "gi"),
+      new RegExp("(?:p[ée]riode|period|relev[ée]\\s+(?:du|de))[^\\d]{0,40}?" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "gi"),   // UBA « Période du relevé 13/08/2026 À 27/11/2026 »
+      new RegExp("(?:p[ée]riode|period)[^\\d]{0,40}?" + D + "[^\\d]{0,12}?" + D, "gi")];   // BIG « Période du : Au 01/11/2026 27/11/2026 » (texte dans le désordre)
+    var sep = function (x) { return x.replace(/(\d)([A-Za-zéûÉÛ])/g, "$1 $2").replace(/([A-Za-zéûÉÛ.])(\d)/g, "$1 $2").replace(/[ \t]+/g, " "); };
+    txt = sep(txt);   // texte « désespacé » (DIAMA : « De14nov.2026au28nov.2026 ») : chiffres et lettres séparés avant la recherche
+    for (var k = 0; k < R.length; k++) { var m; R[k].lastIndex = 0;
+      while ((m = R[k].exec(txt))) { var du = relDate(sep(m[1])), au = relDate(sep(m[2])); if (du && au && du <= au) return { du: du, au: au }; } }   // 1re période valide
+    return null;
   }
   // Ligne de report (« **REPORT DE SOLDE** », « B/F BALANCE », « Ancien solde »…) : solde de départ du relevé, jamais une opération.
   var RE_REPORT = /report\s*(de\s*|du\s*)?solde|solde\s*report|\bb\s*\/\s*f\b|brought\s*forward|solde\s*(de\s*)?(d[ée]part|initial|pr[ée]c[ée]dent|d.ouverture|ant[ée]rieur|au\s*\d)|ancien\s*solde|opening\s*balance|^\W*report\b|nouveau\s*solde\s*report/i;
