@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NO";
+  var VERSION_APP = "2026-11-29 NR";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -542,7 +542,7 @@
         if (x.virInt) { formulaireFin({ type: "Mouvement de trésorerie", op: "Virement", societe: cF ? cF.societe : "", compte: x.compte, devise: (cF && cF.devise) || "GNF", montant: x.virInt.total,
           objet: "Virement international " + x.virInt.lib.replace(/\/+$/, "") + " (" + gnf(x.virInt.main) + " + " + x.virInt.frais.length + " frais bancaires)", dateEffet: new Date(x.d + "T12:00:00").getTime(), anomBanque: x.cle }); return; }
         formulaireFin({ type: "Opération constatée", op: x.m < 0 ? "Prelevement bancaire" : "Credit bancaire", societe: cF ? cF.societe : "", compte: x.compte, devise: (cF && cF.devise) || "GNF", montant: Math.abs(x.m),
-          objet: "Relevé : " + x.lib.substring(0, 150), categorie: "", dateEffet: new Date(x.d + "T12:00:00").getTime(), anomBanque: x.cle }); };
+          objet: "Relevé : " + x.lib.substring(0, 150) + (x.imp && x.imp !== "?" ? " [IMP:" + x.imp + "]" : ""), categorie: x.imp ? "Impôts et taxes" : "", dateEffet: new Date(x.d + "T12:00:00").getTime(), anomBanque: x.cle }); };
       if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); }); }; });
     Q("[data-ctt]", function (b) { b.onclick = function () { var o = JSON.parse(b.getAttribute("data-ctt")), c = prompt("Traité : " + o.elt + "\n" + o.anomalie + "\n\nCommentaire (obligatoire) :"); if (!c || c.trim().length < 3) return; ctlAction(Object.assign({ op: "traiter", commentaire: c.trim() }, o), b, "✅ Traité (commentaire)"); }; });
   }
@@ -5594,6 +5594,7 @@
         "<tr><td>Période comparée</td><td class='v'>" + esc(R.du) + " → " + esc(R.au) + " (" + R.nb + " lignes" + (R.ignorees ? ", " + R.ignorees + " antérieures au début de Base ignorées" : "") + ")</td></tr>" +
         (R.alignees ? "<tr><td colspan='2' class='info'>📅 " + R.alignees + " date(s) de Base alignée(s) sur le relevé</td></tr>" : "") +
         "<tr><td>✅ Pointées (dans Base)</td><td class='v'>" + R.pointees.length + "</td></tr><tr><td>🔁 Prélèvements récurrents</td><td class='v'>" + R.recurrents.length + "</td></tr>" +
+        ((R.virInt || []).some(function (g) { return g.etat !== "ok"; }) ? "<tr><td>🌍 Virements internationaux à corriger / créer</td><td class='v'><b style='color:#c62828'>" + R.virInt.filter(function (g) { return g.etat !== "ok"; }).length + "</b></td></tr>" : "") +
         "<tr><td>⚠️ Sur le relevé, absentes de Base</td><td class='v'><b style='color:" + (R.anomalies.length ? "#c62828" : "#2e7d32") + "'>" + R.anomalies.length + "</b></td></tr>" +
         "<tr><td>❓ Dans Base, absentes du relevé</td><td class='v'><b style='color:" + (R.absents.some(function (x) { return !x.apres; }) ? "#e65100" : "#2e7d32") + "'>" + R.absents.filter(function (x) { return !x.apres; }).length + "</b></td></tr>" +
         (R.soldeReleve !== null ? "<tr style='border-top:2px solid var(--bord)'><td><b>Solde relevé au " + esc(R.soldeAu.split("-").reverse().join("/")) + "</b></td><td class='v'><b>" + gnf(R.soldeReleve) + " " + esc(dv) + "</b></td></tr>" +
@@ -5769,7 +5770,7 @@
         var ouvrir = function () {   // tout pré-rempli : société du compte, compte, opération, montant, date du relevé, objet, catégorie proposée
           var cF = ((S.fin && S.fin.comptes) || []).concat((S.treso && S.treso.comptes) || []).filter(function (c) { return String(c.nom).toUpperCase() === String(R.compte).toUpperCase() && c.societe; })[0];
           formulaireFin({ type: "Opération constatée", op: x.montant < 0 ? "Prelevement bancaire" : "Credit bancaire", societe: cF ? cF.societe : "", compte: R.compte, devise: R.devise || (cF && cF.devise) || "GNF", montant: Math.abs(x.montant),
-            objet: "Relevé : " + x.lib.substring(0, 150), categorie: x.catSug || "", dateEffet: new Date(x.d + "T12:00:00").getTime() }); };
+            objet: "Relevé : " + x.lib.substring(0, 150) + (x.impSug ? " [IMP:" + x.impSug + "]" : ""), categorie: x.catSug || "", dateEffet: new Date(x.d + "T12:00:00").getTime() }); };
         if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); }); }; });
       if ($("abAl")) $("abAl").onclick = function () {
         var DC = R.pointees.filter(function (x) { return x.decale && x.bd; });
