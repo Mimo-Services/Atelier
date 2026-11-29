@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NM";
+  var VERSION_APP = "2026-11-29 NO";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -464,7 +464,9 @@
           h += "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between;gap:8px'><span>" + (rel ? "⚠️ <b>Sur le relevé, absente de Base</b>" : "❓ <b>Dans Base, absente du relevé</b>") + "<br>" + esc(fr(x.d)) + " · " + esc(x.lib) + "</span>" +
             "<b style='white-space:nowrap;color:" + (x.m < 0 ? "#ff8a80" : "#81c784") + "'>" + gnf(x.m) + "</b></div>" + (x.note ? "<div class='info' style='margin:2px 0;color:#ffb74d'>" + esc(x.note) + "</div>" : "") +
             "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:4px'>" +
-            (rel ? "<button class='bouton second' data-ctac='" + i + "' style='width:auto;margin:0;padding:4px 10px'>➕ Créer l'écriture</button><button class='bouton second' data-ctar='" + i + "' style='width:auto;margin:0;padding:4px 10px'>🔁 En faire un récurrent</button>" : "") +
+            (x.virInt ? "<div class='info' style='margin:0 0 4px;width:100%'>" + gnf(x.virInt.main) + " viré + " + x.virInt.frais.length + " frais · " + (x.virInt.base ? "Base : " + gnf(x.virInt.base.montant) + " le " + jourFr(x.virInt.base.date) + " → " + gnf(x.virInt.total) + (x.virInt.fraisBase && x.virInt.fraisBase.length ? " · " + x.virInt.fraisBase.length + " frais à part retirés" : "") : "aucune écriture dans Base") + "</div>" +
+              (x.virInt.base ? "<button class='bouton' data-ctvc='" + i + "' style='width:auto;margin:0;padding:4px 10px'>✔ Corriger dans Base</button>" : "<button class='bouton second' data-ctac='" + i + "' style='width:auto;margin:0;padding:4px 10px'>➕ Créer l'écriture</button>")
+            : rel ? "<button class='bouton second' data-ctac='" + i + "' style='width:auto;margin:0;padding:4px 10px'>➕ Créer l'écriture</button><button class='bouton second' data-ctar='" + i + "' style='width:auto;margin:0;padding:4px 10px'>🔁 En faire un récurrent</button>" : "") +
             (cand.length ? "<select id='ctAs" + i + "' style='width:auto;flex:1 1 220px;margin:0'>" + cand.map(function (z) { return "<option value='" + esc(z.cle) + "'>" + (Math.abs(Math.abs(z.m) - Math.abs(x.m)) <= 1 ? "= " : "≠ ") + esc(fr(z.d)) + " · " + esc(z.lib.substring(0, 50)) + " · " + gnf(z.m) + "</option>"; }).join("") + "</select>" +
               "<button class='bouton second' data-ctaa='" + i + "' style='width:auto;margin:0;padding:4px 10px'>🔗 Associer</button>" : "") +
             (!rel && !cand.length ? "<span class='info' style='margin:0'>Résolue toute seule à l'audit du relevé qui la contient, ou associez-la à une ligne du relevé.</span>" : "") + "</div></div>"; });
@@ -530,10 +532,15 @@
       var R0 = x.sens === "Relevé seul" ? x : z, B0 = x.sens === "Relevé seul" ? z : x;
       if (confirm("Associer :\n• relevé " + fr(R0.d) + " · " + R0.lib.substring(0, 60) + " · " + gnf(R0.m) + "\n• Base " + fr(B0.d) + " · " + B0.lib.substring(0, 60) + " · " + gnf(B0.m) + "\n\nLa date de la ligne de Base devient celle du relevé (" + fr(R0.d) + ")." + (Math.abs(Math.abs(R0.m) - Math.abs(B0.m)) > 1 ? "\n⚠️ Montants différents." : "")))
         ctlAction({ op: "anomAssocier", cleR: R0.cle, cleB: B0.cle }, b, "🔗 Associer"); }; });
+    Q("[data-ctvc]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctvc")], g = x.virInt;
+      if (confirm("Corriger dans Base : " + gnf(g.base.montant) + " le " + jourFr(g.base.date) + " → " + gnf(g.total) + " le " + fr(g.d) + "\n(" + gnf(g.main) + " viré + " + g.frais.length + " frais)" + (g.fraisBase && g.fraisBase.length ? "\n" + g.fraisBase.length + " frais inscrits à part seront retirés." : "")))
+        ctlAction({ op: "virIntCorriger", cle: x.cle }, b, "✔ Corriger dans Base"); }; });
     Q("[data-ctar]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctar")];
       AUD.motif = x.lib.replace(/\s*-?\s*Ref No.*$/i, "").replace(/\d{6,}/g, "").replace(/[-–·:]+/g, " ").trim().split(/\s+/).slice(0, 2).join(" "); AUD.edit = null; afficherAudit("regles"); }; });
     Q("[data-ctac]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctac")];
       var ouvrir = function () { var cF = ((S.fin && S.fin.comptes) || []).concat((S.treso && S.treso.comptes) || []).filter(function (c) { return String(c.nom).toUpperCase() === String(x.compte).toUpperCase() && c.societe; })[0];
+        if (x.virInt) { formulaireFin({ type: "Mouvement de trésorerie", op: "Virement", societe: cF ? cF.societe : "", compte: x.compte, devise: (cF && cF.devise) || "GNF", montant: x.virInt.total,
+          objet: "Virement international " + x.virInt.lib.replace(/\/+$/, "") + " (" + gnf(x.virInt.main) + " + " + x.virInt.frais.length + " frais bancaires)", dateEffet: new Date(x.d + "T12:00:00").getTime(), anomBanque: x.cle }); return; }
         formulaireFin({ type: "Opération constatée", op: x.m < 0 ? "Prelevement bancaire" : "Credit bancaire", societe: cF ? cF.societe : "", compte: x.compte, devise: (cF && cF.devise) || "GNF", montant: Math.abs(x.m),
           objet: "Relevé : " + x.lib.substring(0, 150), categorie: "", dateEffet: new Date(x.d + "T12:00:00").getTime(), anomBanque: x.cle }); };
       if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); }); }; });
@@ -5594,6 +5601,15 @@
           "<tr><td><b>Écart</b></td><td class='v'><b style='color:" + (Math.abs(R.ecart || 0) > 0.5 ? "#c62828" : "#2e7d32") + "'>" + (R.ecart === null ? "—" : gnf(R.ecart)) + "</b></td></tr>" : "") + "</table></div>";
       if (R.ouverture && R.ouverture.releve !== null && R.ouverture.base !== null && Math.abs(R.ouverture.ecart || 0) > 1 && !R.ecartAnterieur) { var frO = function (x) { return String(x || "").split("-").reverse().join("/"); };
         h += "<div class='carte pleine' style='border-color:#ffb74d'><h3>💡 Solde de départ de Base</h3><div class='info'>Solde de la banque au " + esc(frO(R.ouverture.releveAu)) + " : <b>" + gnf(R.ouverture.releve) + "</b> · solde de départ dans Base (" + esc(frO(R.ouverture.debut)) + ") : <b>" + gnf(R.ouverture.base) + "</b> · différence <b style='color:#ff8a80'>" + gnf(R.ouverture.ecart) + "</b></div></div>"; }
+      if ((R.virInt || []).length) { var frV = function (x) { return String(x || "").split("-").reverse().join("/"); };
+        h += "<div class='carte pleine'><h3>🌍 Virements internationaux (" + R.virInt.length + ")</h3><div class='info'>Montant viré + frais de la banque regroupés : un seul total dans Base.</div>" +
+          R.virInt.map(function (g, i) {
+            return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between;gap:8px'><span><b>" + esc(frV(g.d)) + " · " + esc(g.lib) + "</b><br><span class='info' style='margin:0'>" + gnf(g.main) + " viré + " + g.frais.length + " frais (" + g.frais.map(function (f) { return gnf(f.m); }).join(" + ") + ")</span></span><b style='white-space:nowrap;color:#ff8a80'>−" + gnf(g.total) + "</b></div>" +
+              (g.etat === "ok" ? "<div class='info' style='margin:2px 0;color:#81c784'>✅ Base correcte : " + esc(g.base.lib) + "</div>"
+              : g.etat === "corriger" ? "<div style='margin:4px 0;padding:6px 8px;border-radius:8px;background:rgba(255,183,77,.12)'>Base : <b>" + gnf(g.base.montant) + "</b> le " + jourFr(g.base.date) + " · " + esc(g.base.lib) + "<br>→ banque : <b>" + gnf(g.total) + "</b> le " + esc(frV(g.d)) +
+                  (g.fraisBase.length ? "<br>⚠️ " + g.fraisBase.length + " frais déjà inscrits à part dans Base : ils seront retirés (inclus dans le total)." : "") +
+                  "<br><button class='bouton' data-abvc='" + i + "' style='width:auto;padding:4px 10px;margin:4px 0 0'>✔ Corriger dans Base</button></div>"
+              : "<div class='info' style='margin:2px 0;color:#ffb74d'>Aucune écriture dans Base pour ce virement.</div><button class='bouton second' data-abvn='" + i + "' style='width:auto;padding:4px 10px;margin:4px 0 0'>➕ Créer l'écriture (" + gnf(g.total) + ")</button>") + "</div>"; }).join("") + "</div>"; }
       if (R.couverture && (R.couverture.manque.length || R.memoire)) h += "<div class='carte pleine'><h3>🧠 Relevés de la période auditée</h3>" + couvHtml(R.couverture) + (R.couverture.manque.length ? "<div class='info'>Les jours manquants n'ont pas pu être comparés : leurs anomalies éventuelles n'apparaissent pas encore.</div>" : "") + "</div>";
       if (R.ecartAnterieur) { var EA = R.ecartAnterieur, frd = function (x) { return String(x || "").split("-").reverse().join("/"); };
         h += "<div class='carte pleine' style='border-color:#ffb74d'><h3>🔎 Écart antérieur à ce relevé</h3><div class='info' style='margin:2px 0'>Toutes les lignes de ce relevé sont dans Base : l'écart de <b style='color:#ff8a80'>" + gnf(EA.ecart) + " " + esc(dv) + "</b> existait déjà avant le " + esc(frd(R.du)) + ".</div>" +
@@ -5733,6 +5749,15 @@
         function (e) { var st = tacheArretDemande(tidA); tacheTerminee(tidA); alert((st ? "⏹ " : "⛔ ") + e.message); afficherAudit(); });
     };
     if ($("abEaP")) $("abEaP").onclick = function () { AUD.relPeriode = R.ecartAnterieur && R.ecartAnterieur.releve; AUD.du = this.getAttribute("data-du"); AUD.au = this.getAttribute("data-au"); AUD.res = null; AUD.lignes = null; AUD.fichier = ""; AUD.msg = "Choisissez le relevé qui couvre la période (lien ci-dessus), puis « Comparer avec Base »."; afficherAudit(); window.scrollTo(0, 0); };
+    if (R) Array.prototype.forEach.call(document.querySelectorAll("[data-abvc]"), function (b) { b.onclick = function () { var g = R.virInt[+b.getAttribute("data-abvc")];
+      if (!confirm("Corriger dans Base :\n" + g.base.lib.substring(0, 80) + "\n" + gnf(g.base.montant) + " le " + jourFr(g.base.date) + "  →  " + gnf(g.total) + " le " + g.d.split("-").reverse().join("/") + "\n(" + gnf(g.main) + " viré + " + g.frais.length + " frais)" + (g.fraisBase.length ? "\n\n" + g.fraisBase.length + " frais inscrits à part seront retirés de Base (leurs demandes annulées)." : "") + "\nLa demande DuoCore liée est mise à jour.")) return;
+      b.disabled = true; b.textContent = "⏳…";
+      api({ api: "audit", op: "virIntCorriger", compte: R.compte, groupe: g }, 180000).then(function (r) { alert("✅ " + r.titre + "\n" + r.message); AUD.garderPos = true; setTimeout(function () { $("abGo").click(); }, 3000); }, function (e) { alert("⛔ " + e.message); b.disabled = false; b.textContent = "✔ Corriger dans Base"; }); }; });
+    if (R) Array.prototype.forEach.call(document.querySelectorAll("[data-abvn]"), function (b) { b.onclick = function () { var g = R.virInt[+b.getAttribute("data-abvn")];
+      var ouvrir = function () { var cF = ((S.fin && S.fin.comptes) || []).concat((S.treso && S.treso.comptes) || []).filter(function (c) { return String(c.nom).toUpperCase() === String(R.compte).toUpperCase() && c.societe; })[0];
+        formulaireFin({ type: "Mouvement de trésorerie", op: "Virement", societe: cF ? cF.societe : "", compte: R.compte, devise: (cF && cF.devise) || "GNF", montant: g.total,
+          objet: "Virement international " + g.lib.replace(/\/+$/, "") + " (" + gnf(g.main) + " + " + g.frais.length + " frais bancaires)", dateEffet: new Date(g.d + "T12:00:00").getTime(), anomBanque: g.cleReg || "" }); };
+      if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); }); }; });
     if (R && $("abIns")) $("abIns").onclick = function () {
       var ch = Array.prototype.filter.call(document.querySelectorAll(".abR"), function (c) { return c.checked; }).map(function (c) { return R.recurrents[+c.getAttribute("data-i")]; });
       if (!ch.length || !confirm("Inscrire " + ch.length + " prélèvement(s) dans Base (" + R.compte + ") ?")) return;
