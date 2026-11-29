@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NE";
+  var VERSION_APP = "2026-11-29 NF";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5453,7 +5453,7 @@
           "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'>" + (E.comptes.some(function (c) { return c.depot && c.depot.statut === "Déposé"; }) ? "<button class='bouton' id='ahGo' style='width:auto;margin:0'>▶️ Auditer les relevés en attente</button>" : "") +
           (E.interrompu ? "<button class='bouton' id='ahRep' style='width:auto;margin:0'>▶️ Reprendre la réanalyse</button>" : "") +
           (E.comptes.some(function (c) { return c.depot && !/^(Sans relevé|Aucun mouvement)$/.test(c.depot.statut); }) ? "<button class='bouton second' id='ahTous' style='width:auto;margin:0'>🔄 " + (E.interrompu ? "Tout réanalyser depuis le début" : "Réanalyser tous les relevés de la semaine") + "</button>" : "") + "</div>" +
-          (E.interrompu ? "<div class='info' style='margin:6px 0 0;color:#ffb74d'>⏹ Réanalyse interrompue : " + E.interrompu + " relevé(s) déjà réanalysé(s), résultats gardés.</div>" : "")) + "</div>";
+          (E.interrompu ? "<div class='info' style='margin:6px 0 0;color:#ffb74d'>⏹ Réanalyse interrompue : " + E.interrompu + " relevé(s) déjà réanalysé(s), résultats gardés. Reprenez-la quand vous voulez ; sinon elle reprendra toute seule cette nuit.</div>" : "")) + "</div>";
         h += E.comptes.map(function (c, i) { var d = c.depot, st = !d ? "⏳ à déposer" : d.statut === "Sans relevé" ? "⏭️ sans relevé" : d.statut === "Aucun mouvement" ? "🚫 aucun mouvement (audité)" : d.statut === "Déposé" ? "📄 déposé, en attente d'audit" : d.statut === "Erreur" ? "⛔ erreur" : audACorr(d) ? "<b style='color:#ff8a80'>⚠️ " + (d.anomalies ? audNbAnom(d) + " anomalie(s) à corriger" : "à corriger (↻ réanalyser pour le détail)") + "</b>" : "✅ " + d.statut.toLowerCase();
           if (!d && c.aJour) st = "✅ à jour (audité jusqu'au " + fr(String(c.auditDu ? (function () { var x = new Date(c.auditDu + "T12:00:00"); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); })() : "")) + ")";
           var aCor = audACorr(d), SP = audSuspensDe(E, c.nom);
@@ -5884,7 +5884,7 @@
   }
   function tacheTerminee(id) { TCH.vus[id] = 1; delete TCH.app[id]; delete TCH.stop[id]; tacheRendre(); }
   function tacheArretDemande(id) { return !!TCH.stop[id]; }
-  function tachesFond(L) { if (!L || !L.length) return; TCH.fond = L.filter(function (t) { return !TCH.app[t.id] && !TCH.vus[t.id]; }); tacheRendre(); tacheSonder(3000); }
+  function tachesFond(L) { if (!L || !L.length) return; TCH.fond = L.filter(function (t) { return !TCH.app[t.id] && !TCH.vus[t.id]; }); tacheRendre(); tacheSonder(8000); }
   function tacheActives() { return Object.keys(TCH.app).map(function (k) { return TCH.app[k]; }).concat(TCH.fond); }
   function tacheSonder(ms) {
     if (TCH.poll || !S.agent || !S.url) return;
@@ -5895,7 +5895,7 @@
         (r.taches || []).forEach(function (t) { if (TCH.app[t.id]) TCH.app[t.id] = Object.assign(TCH.app[t.id], t, { local: false }); });
         TCH.fond = (r.taches || []).filter(function (t) { return !TCH.app[t.id] && !TCH.vus[t.id]; });
         tacheRendre();
-        if (ids.length || TCH.fond.some(function (t) { return !t.fin; }) || Date.now() < TCH.attente) tacheSonder(3000);
+        if (ids.length || TCH.fond.some(function (t) { return !t.fin; }) || Date.now() < TCH.attente) tacheSonder(ids.length ? 5000 : 10000);   // léger : 5 s pour mes tâches, 10 s pour l'arrière-plan
       }, function () { TCH.poll = null; if (Object.keys(TCH.app).length || TCH.fond.length) tacheSonder(6000); });
     }, ms || 3000);
   }
