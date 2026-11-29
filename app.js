@@ -5510,7 +5510,7 @@
           Promise.all([relLireFichier(f), audLireBase64(f)]).then(function (x) {
             var L = x[0]; if (!L.length) throw new Error("aucune opération reconnue dans ce fichier");
             $("ahM" + i).textContent = "⏳ Envoi de " + L.length + " ligne(s)…";
-            envoyerH({ op: "deposer", compte: c.nom, lignes: L, numero: L.numero || "", periodeDu: L.periode ? L.periode.du : "", fichier: f.name, fichierData: x[1].data, mime: x[1].mime });
+            envoyerH({ op: "deposer", compte: c.nom, lignes: L, numero: L.numero || "", periodeDu: L.periode ? L.periode.du : "", periodeAu: L.periode ? L.periode.au : "", fichier: f.name, fichierData: x[1].data, mime: x[1].mime });
           }).catch(function (e) { $("ahM" + i).textContent = "⛔ " + e.message; });
         }; });
       };
@@ -5535,13 +5535,15 @@
     // Audit bancaire
     var R = AUD.res;
     h = "<div class='carte pleine'><h3>🔎 Audit bancaire</h3><label>Compte bancaire</label><select id='abC'>" + optsM(B.map(function (c) { return c.nom; }), AUD.compte, "— choisir —") + "</select>" +
-      "<label>Relevé de la banque (Excel .xlsx conseillé, ou PDF)</label><input id='abF' type='file' accept='.xlsx,.xls,.csv,.pdf,application/pdf'>" +
+      "<label>Relevé de la banque (Excel .xlsx conseillé, ou PDF)</label><input id='abF' type='file' multiple accept='.xlsx,.xls,.csv,.pdf,application/pdf'><div class='info' style='margin:2px 0'>Un ou plusieurs relevés du même compte (sélection multiple) : les lignes communes ne sont comptées qu'une fois.</div>" +
       "<div class='info' id='abI'>" + (AUD.lignes ? "📄 " + esc(AUD.fichier) + " : " + AUD.lignes.length + " ligne(s) lue(s), du " + esc(AUD.lignes.reduce(function (m, l) { return !m || l.d < m ? l.d : m; }, "")) + " au " + esc(AUD.lignes.reduce(function (m, l) { return l.d > m ? l.d : m; }, "")) +
-        " · débits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.debit; }, 0)) + " · crédits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.credit; }, 0)) : esc(AUD.msg || "Le fichier est lu sur l'appareil ; seules les lignes (date, libellé, montants) sont envoyées.")) + "</div>" +
+        " · débits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.debit; }, 0)) + " · crédits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.credit; }, 0)) +
+          (AUD.fusion ? "<br>📎 " + AUD.fusion.fichiers.length + " relevés réunis : " + esc(AUD.fusion.fichiers.join(" · ")) + (AUD.fusion.doublons ? " · " + AUD.fusion.doublons + " ligne(s) en commun comptée(s) une seule fois" : "") + " · copie Drive non gardée (plusieurs fichiers)" : "") : esc(AUD.msg || "Le fichier est lu sur l'appareil ; seules les lignes (date, libellé, montants) sont envoyées.")) + "</div>" +
       "<label>📅 Période à auditer <span class='info'>(facultatif : vide = tout le relevé)</span></label><div class='ligne' style='gap:6px'><input type='date' id='abDu' value='" + esc(AUD.du || "") + "'><input type='date' id='abAu' value='" + esc(AUD.au || "") + "'>" +
         (AUD.du || AUD.au ? "<button class='bouton second' id='abPx' style='width:auto;margin:6px 0 0'>✕</button>" : "") + "</div>" +
       "<div class='info' id='abPi'>" + esc(audPeriodeInfo()) + (AUD.relPeriode && !AUD.lignes ? " <a href='" + esc(AUD.relPeriode.url) + "' target='_blank' rel='noopener'>📎 " + esc(AUD.relPeriode.nom) + "</a>" : "") + "</div>" +
-      "<button class='bouton' id='abGo'" + (AUD.lignes ? "" : " disabled") + ">🔎 Comparer avec Base" + (AUD.du || AUD.au ? " (période choisie)" : "") + "</button></div>";
+      "<button class='bouton' id='abGo'" + (AUD.lignes || (AUD.du && AUD.au) ? "" : " disabled") + ">🔎 Comparer avec Base" + (!AUD.lignes && AUD.du && AUD.au ? " (relevés en mémoire)" : AUD.du || AUD.au ? " (période choisie)" : "") + "</button>" +
+      "<button class='bouton second' id='abImp' style='margin-top:6px'>🧠 Importer les relevés déjà dans Drive" + (AUD.compte ? " (" + esc(AUD.compte) + ")" : " (tous les comptes)") + "</button></div>";
     if (R) {
       var dv = R.devise || "";
       h += "<div class='carte pleine'><h3>Résultat · " + esc(R.compte) + "</h3>" + (R.avertissement ? "<div class='carte ko' style='margin:0 0 6px;padding:8px'>⚠️ " + esc(R.avertissement) + "</div>" : "") + (R.lien ? "<div class='info' style='margin:0 0 4px'>📎 <a href='" + esc(R.lien) + "' target='_blank' rel='noopener'>Copie du relevé gardée dans Drive</a></div>" : "") + "<table>" +
@@ -5550,6 +5552,7 @@
         (R.inscritsFile ? "<tr><td colspan='2' style='background:rgba(46,125,50,.12)'>🔁 <b>" + R.inscritsFile + " frais bancaire(s) en cours d'inscription dans Base</b> (en arrière-plan, notification à la fin). Refaites ensuite « Comparer » : ils seront pointés.</td></tr>" : "") +
         (R.inscritsErreurs && R.inscritsErreurs.length ? "<tr><td colspan='2' style='background:rgba(198,40,40,.12)'>⛔ <b>Frais non inscrits (" + R.inscritsErreurs.length + ")</b><br><small>" + R.inscritsErreurs.map(esc).join("<br>") + "</small></td></tr>" : "") +
         (R.inscritsDevise && R.recurrents && R.recurrents.length ? "<tr><td colspan='2'><small>Compte en " + esc(R.inscritsDevise) + " : frais reconnus à inscrire avec le bouton « Inscrire » (taux de change à indiquer).</small></td></tr>" : "") +
+        (R.memoire ? "<tr><td colspan='2' class='info'>🧠 Relevés en mémoire utilisés : " + R.memoire.map(function (m) { return esc(m.fichier) + " (" + m.lignes + " ligne(s))"; }).join(" · ") + "</td></tr>" : "") +
         "<tr><td>Période comparée</td><td class='v'>" + esc(R.du) + " → " + esc(R.au) + " (" + R.nb + " lignes" + (R.ignorees ? ", " + R.ignorees + " antérieures au début de Base ignorées" : "") + ")</td></tr>" +
         (R.alignees ? "<tr><td colspan='2' class='info'>📅 " + R.alignees + " date(s) de Base alignée(s) sur le relevé</td></tr>" : "") +
         "<tr><td>✅ Pointées (dans Base)</td><td class='v'>" + R.pointees.length + "</td></tr><tr><td>🔁 Prélèvements récurrents</td><td class='v'>" + R.recurrents.length + "</td></tr>" +
@@ -5602,21 +5605,57 @@
     $("vueListe").innerHTML = h; montrer("vueListe");
     $("abC").onchange = function () { AUD.compte = this.value; AUD.res = null; };
     $("abF").onchange = function () {
-      var f = this.files[0]; if (!f) return; AUD.res = null; AUD.lignes = null; AUD.fichier = f.name; AUD.fichierData = null; AUD.lien = ""; AUD.msg = "⏳ Lecture de " + f.name + "…"; $("abI").textContent = AUD.msg;
-      audLireBase64(f).then(function (b) { AUD.fichierData = b.data; AUD.mime = b.mime; });
-      relLireFichier(f).then(function (L) { if (!L.length) throw new Error("aucune opération reconnue dans ce fichier"); AUD.lignes = L; AUD.numero = L.numero || ""; AUD.depuisDepot = false; afficherAudit(); },
-        function (e) { AUD.msg = "⛔ " + e.message; afficherAudit(); });
+      var F = Array.prototype.slice.call(this.files || []); if (!F.length) return;
+      AUD.res = null; AUD.lignes = null; AUD.fichier = F.map(function (f) { return f.name; }).join(" + "); AUD.fichierData = null; AUD.lien = ""; AUD.fusion = null;
+      AUD.msg = "⏳ Lecture de " + (F.length > 1 ? F.length + " fichiers" : F[0].name) + "…"; $("abI").textContent = AUD.msg;
+      if (F.length === 1) audLireBase64(F[0]).then(function (b) { AUD.fichierData = b.data; AUD.mime = b.mime; });   // copie Drive : relevé seul
+      var lus = [];
+      F.reduce(function (p, f) { return p.then(function () { return relLireFichier(f).then(function (L) { if (!L.length) throw new Error(f.name + " : aucune opération reconnue"); lus.push({ nom: f.name, L: L }); }); }); }, Promise.resolve())
+        .then(function () {
+          var nums = lus.map(function (x) { return x.L.numero || ""; }).filter(String).filter(function (n, i, t) { return t.indexOf(n) === i; });
+          if (nums.length > 1 && !confirm("⚠️ Les fichiers portent des numéros de compte différents (" + nums.join(", ") + ").\nContinuer quand même ?")) throw new Error("fichiers de comptes différents");
+          AUD.lus = lus.map(function (x) { return { fichier: x.nom, du: x.L.periode ? x.L.periode.du : "", au: x.L.periode ? x.L.periode.au : "", lignes: x.L.slice() }; });
+          var M = audFusionner(lus); AUD.lignes = M.lignes; AUD.numero = nums[0] || ""; AUD.depuisDepot = false;
+          AUD.fusion = F.length > 1 ? { fichiers: lus.map(function (x) { return x.nom + " (" + x.L.length + ")"; }), doublons: M.doublons } : null;
+          afficherAudit(); },
+          function (e) { AUD.msg = "⛔ " + e.message; afficherAudit(); });
+    };
+    $("abImp").onclick = function () {
+      var b = this, nOk = 0, err = [], nT = 0; b.disabled = true;
+      var info = function (t) { AUD.msg = t; if ($("abI")) $("abI").textContent = t; b.textContent = t; };
+      info("⏳ Recherche des relevés dans Drive…");
+      api({ api: "audit", op: "memImport", compte: AUD.compte || "" }, 120000).then(function (r) {
+        var F = r.fichiers || []; nT = F.length;
+        if (!F.length) { alert("✅ Tous les relevés de Drive" + (AUD.compte ? " pour " + AUD.compte : "") + " sont déjà en mémoire."); afficherAudit(); return; }
+        return F.reduce(function (pr, f, i) { return pr.then(function () {
+          info("⏳ " + (i + 1) + "/" + F.length + " · " + f.compte + " · " + f.nom);
+          return api({ api: "audit", op: "memFichier", id: f.id }, 120000).then(function (x) {
+            var fl = new File([base64Blob(x.data)], x.nom, { type: x.mime || "" });
+            return relLireFichier(fl).then(function (L) {
+              if (!L.length) throw new Error("aucune opération reconnue");
+              return api({ api: "audit", op: "memoriser", compte: f.compte, lignes: L, du: L.periode ? L.periode.du : "", au: L.periode ? L.periode.au : "", fichier: f.nom, source: f.id }, 120000);
+            });
+          }).then(function () { nOk++; }, function (e) { err.push(f.compte + " · " + f.nom + " : " + e.message); });
+        }); }, Promise.resolve()).then(function () {
+          alert("🧠 " + nOk + "/" + nT + " relevé(s) gardé(s) en mémoire." + (err.length ? "\n\n⛔ Non lus (" + err.length + ") :\n" + err.slice(0, 15).join("\n") : "") + "\n\nChoisissez maintenant une période : l'audit se fera sans fichier.");
+          AUD.msg = ""; afficherAudit(); });
+      }).catch(function (e) { alert("⛔ " + e.message); AUD.msg = ""; afficherAudit(); });
     };
     var majP = function () { AUD.du = $("abDu").value || ""; AUD.au = $("abAu").value || ""; if (AUD.du && AUD.au && AUD.au < AUD.du) { alert("⛔ La fin doit suivre le début."); $("abAu").value = AUD.au = ""; } AUD.res = null; afficherAudit(); };
     $("abDu").onchange = majP; $("abAu").onchange = majP;
     if ($("abPx")) $("abPx").onclick = function () { AUD.du = AUD.au = ""; AUD.res = null; afficherAudit(); };
     $("abGo").onclick = function () {
       if (!AUD.compte) { alert("⛔ Choisissez le compte bancaire du relevé."); return; }
-      var perso = !!(AUD.du || AUD.au), LP = perso ? audLignesPeriode() : AUD.lignes;
+      var perso = !!(AUD.du || AUD.au), memo = !AUD.lignes;
+      if (memo) { var tidM = tacheNouvelle("audit", "Audit du compte", AUD.compte + " (mémoire)"); $("abGo").disabled = true; $("abGo").textContent = "⏳ Relevés en mémoire, puis comparaison…";
+        api({ api: "audit", op: "analyser", tache: tidM, compte: AUD.compte, depuisMemoire: true, du: AUD.du, au: AUD.au }, 360000).then(function (r) { tacheTerminee(tidM); AUD.res = r; afficherAudit(); },
+          function (e) { var st = tacheArretDemande(tidM); tacheTerminee(tidM); alert((st ? "⏹ " : "⛔ ") + e.message); afficherAudit(); });
+        return; }
+      var LP = perso ? audLignesPeriode() : AUD.lignes;
       if (!LP.length) { alert("⛔ Aucune ligne du relevé dans la période choisie."); return; }
       $("abGo").disabled = true; $("abGo").textContent = "⏳ Mise à jour du compte depuis Base, puis comparaison…";
       var yA = window.scrollY, tidA = tacheNouvelle("audit", "Audit du compte", AUD.compte);
-      api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: LP, periodeManuelle: perso, fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
+      api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: LP, periodeManuelle: perso, memoriser: AUD.depuisDepot ? [] : (AUD.lus || []), fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
         tacheTerminee(tidA); AUD.confirmeNumero = false; if (r && r.interrompu) setTimeout(function () { alert("⏹ " + r.interrompu); }, 300);
         if (r && r.confirmerNumero) { if (confirm(r.titre + "\n\n" + r.message)) { AUD.confirmeNumero = true; $("abGo").disabled = false; $("abGo").click(); } else afficherAudit(); return; } if (r && r.ok) { if (r.lien) { AUD.lien = r.lien; AUD.fichierData = null; } else if (AUD.lien) r.lien = AUD.lien; } AUD.res = r; afficherAudit(); if (AUD.garderPos) window.scrollTo(0, yA); AUD.garderPos = false; },
         function (e) { var st = tacheArretDemande(tidA); tacheTerminee(tidA); alert((st ? "⏹ " : "⛔ ") + e.message); afficherAudit(); });
@@ -5890,12 +5929,22 @@
   /* ---------- Fiches (étape 5) : PDF gardés sur l'appareil (lecture, impression, partage hors ligne) ---------- */
   function base64Blob(b64) { var bin = atob(b64), n = bin.length, u = new Uint8Array(n); for (var i = 0; i < n; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: "application/pdf" }); }
   function nomFichierPdf(f) { return String(f.nom).replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "-").substring(0, 120) + ".pdf"; }
+  // 📎 Plusieurs relevés du même compte : lignes réunies, les lignes présentes dans deux relevés (périodes qui se chevauchent) gardées une seule fois.
+  // Clé = date + débit + crédit ; une même opération répétée le même jour dans UN relevé reste en double (on garde le plus grand nombre vu dans un fichier).
+  function audFusionner(lus) {
+    if (lus.length === 1) return { lignes: lus[0].L, doublons: 0 };
+    var cle = function (l) { return l.d + "|" + Math.round(+l.debit || 0) + "|" + Math.round(+l.credit || 0); }, garde = {}, out = [], tot = 0;
+    lus.forEach(function (x) { var vus = {}; tot += x.L.length;
+      x.L.forEach(function (l) { var k = cle(l); vus[k] = (vus[k] || 0) + 1; if (vus[k] > (garde[k] || 0)) { garde[k] = vus[k]; out.push(l); } }); });
+    out.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+    return { lignes: out, doublons: tot - out.length };
+  }
   // 📅 Audit bancaire : période choisie à la main (lignes du relevé filtrées avant la comparaison).
   function audLignesPeriode() { return (AUD.lignes || []).filter(function (l) { return (!AUD.du || String(l.d) >= AUD.du) && (!AUD.au || String(l.d) <= AUD.au); }); }
   function audPeriodeInfo() {
     if (!AUD.du && !AUD.au) return "";
     var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, P = "du " + (AUD.du ? fr(AUD.du) : "début du relevé") + " au " + (AUD.au ? fr(AUD.au) : "fin du relevé");
-    if (!AUD.lignes) return "Période choisie : " + P + ". Choisissez le relevé qui couvre cette période.";
+    if (!AUD.lignes) return "Période choisie : " + P + (AUD.du && AUD.au ? ". « Comparer » utilisera les relevés déjà en mémoire ; s'il en manque, l'app vous dira lequel déposer." : ". Indiquez aussi l'autre date, ou choisissez le relevé.");
     var L = audLignesPeriode(), d0 = AUD.lignes.reduce(function (m, l) { return !m || l.d < m ? l.d : m; }, ""), d1 = AUD.lignes.reduce(function (m, l) { return l.d > m ? l.d : m; }, "");
     return "Période choisie : " + P + " → " + L.length + " ligne(s) sur " + AUD.lignes.length + ((AUD.du && AUD.du < d0) || (AUD.au && AUD.au > d1) ? " · ⚠️ le relevé ne couvre pas toute la période (" + fr(d0) + " → " + fr(d1) + ")" : "");
   }
