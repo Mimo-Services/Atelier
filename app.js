@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NK";
+  var VERSION_APP = "2026-11-29 NL";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5716,7 +5716,7 @@
       if (!LP.length) { alert("⛔ Aucune ligne du relevé dans la période choisie."); return; }
       $("abGo").disabled = true; $("abGo").textContent = "⏳ Mise à jour du compte depuis Base, puis comparaison…";
       var yA = window.scrollY, tidA = tacheNouvelle("audit", "Audit du compte", AUD.compte);
-      api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: LP, periodeManuelle: perso, du: AUD.du || "", au: AUD.au || "", memoriser: AUD.depuisDepot ? [] : (AUD.lus || []), fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
+      api({ api: "audit", op: "analyser", tache: tidA, compte: AUD.compte, fichier: AUD.fichier, lignes: LP, periodeManuelle: perso, du: AUD.du || "", au: AUD.au || "", periodeDu: (AUD.lus || []).map(function (x) { return x.du; }).filter(String).sort()[0] || "", memoriser: AUD.depuisDepot ? [] : (AUD.lus || []), fichierData: AUD.fichierData || "", mime: AUD.mime || "", numero: AUD.numero || "", confirmeNumero: !!AUD.confirmeNumero, sansControle: !!AUD.depuisDepot }, 360000).then(function (r) {
         tacheTerminee(tidA); AUD.confirmeNumero = false; AUD.cv = null; if (r && r.interrompu) setTimeout(function () { alert("⏹ " + r.interrompu); }, 300);
         if (r && r.confirmerNumero) { if (confirm(r.titre + "\n\n" + r.message)) { AUD.confirmeNumero = true; $("abGo").disabled = false; $("abGo").click(); } else afficherAudit(); return; } if (r && r.ok) { if (r.lien) { AUD.lien = r.lien; AUD.fichierData = null; } else if (AUD.lien) r.lien = AUD.lien; } AUD.res = r; afficherAudit(); if (AUD.garderPos) window.scrollTo(0, yA); AUD.garderPos = false; },
         function (e) { var st = tacheArretDemande(tidA); tacheTerminee(tidA); alert((st ? "⏹ " : "⛔ ") + e.message); afficherAudit(); });
