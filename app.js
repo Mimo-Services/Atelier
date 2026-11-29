@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-29 NR";
+  var VERSION_APP = "2026-11-29 NT";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5602,9 +5602,9 @@
           "<tr><td><b>Écart</b></td><td class='v'><b style='color:" + (Math.abs(R.ecart || 0) > 0.5 ? "#c62828" : "#2e7d32") + "'>" + (R.ecart === null ? "—" : gnf(R.ecart)) + "</b></td></tr>" : "") + "</table></div>";
       if (R.ouverture && R.ouverture.releve !== null && R.ouverture.base !== null && Math.abs(R.ouverture.ecart || 0) > 1 && !R.ecartAnterieur) { var frO = function (x) { return String(x || "").split("-").reverse().join("/"); };
         h += "<div class='carte pleine' style='border-color:#ffb74d'><h3>💡 Solde de départ de Base</h3><div class='info'>Solde de la banque au " + esc(frO(R.ouverture.releveAu)) + " : <b>" + gnf(R.ouverture.releve) + "</b> · solde de départ dans Base (" + esc(frO(R.ouverture.debut)) + ") : <b>" + gnf(R.ouverture.base) + "</b> · différence <b style='color:#ff8a80'>" + gnf(R.ouverture.ecart) + "</b></div></div>"; }
-      if ((R.virInt || []).length) { var frV = function (x) { return String(x || "").split("-").reverse().join("/"); };
-        h += "<div class='carte pleine'><h3>🌍 Virements internationaux (" + R.virInt.length + ")</h3><div class='info'>Montant viré + frais de la banque regroupés : un seul total dans Base.</div>" +
-          R.virInt.map(function (g, i) {
+      if ((R.virInt || []).length) { var frV = function (x) { return String(x || "").split("-").reverse().join("/"); }, nOkV = R.virInt.filter(function (g) { return g.etat === "ok"; }).length, nAV = R.virInt.length - nOkV;
+        h += "<div class='carte pleine'><h3>🌍 Virements internationaux" + (nAV ? " à traiter (" + nAV + ")" : "") + "</h3><div class='info'>Montant viré + frais de la banque regroupés : un seul total dans Base." + (nOkV ? " ✅ " + nOkV + " déjà correct(s) dans Base (dans « Lignes pointées »)." : "") + "</div>" +
+          R.virInt.map(function (g, i) { if (g.etat === "ok") return "";
             return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between;gap:8px'><span><b>" + esc(frV(g.d)) + " · " + esc(g.lib) + "</b><br><span class='info' style='margin:0'>" + gnf(g.main) + " viré + " + g.frais.length + " frais (" + g.frais.map(function (f) { return gnf(f.m); }).join(" + ") + ")</span></span><b style='white-space:nowrap;color:#ff8a80'>−" + gnf(g.total) + "</b></div>" +
               (g.etat === "ok" ? "<div class='info' style='margin:2px 0;color:#81c784'>✅ Base correcte : " + esc(g.base.lib) + "</div>"
               : g.etat === "corriger" ? "<div style='margin:4px 0;padding:6px 8px;border-radius:8px;background:rgba(255,183,77,.12)'>Base : <b>" + gnf(g.base.montant) + "</b> le " + jourFr(g.base.date) + " · " + esc(g.base.lib) + "<br>→ banque : <b>" + gnf(g.total) + "</b> le " + esc(frV(g.d)) +
