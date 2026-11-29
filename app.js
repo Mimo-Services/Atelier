@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-28 NA";
+  var VERSION_APP = "2026-11-29 NC";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1696,11 +1696,20 @@
     if (DB) {
       var hD = "<div class='carte' style='border-left:4px solid " + (DB.etat === "attente" ? "#ef6c00" : DB.etat === "confirmé" ? "#2e7d32" : "#c62828") + "'><h3>⚠️ Doublon possible avec " + esc((DB.avec || []).join(", ")) + "</h3>" +
         "<div class='info'>" + (DB.apres ? "Signalé après exécution" : "Détecté à l'exécution par " + esc(DB.par)) + " · " + dateCourte(DB.q) + "<br>" +
-        (DB.etat === "attente" ? "⏸️ Exécution suspendue : Walid ou le DG doit décider." : (DB.etat === "confirmé" ? "✅ Pas un doublon" : "🚫 Bloquée") + " — " + esc((DB.rep || {}).par || "") + (DB.rep && DB.rep.c ? " : " + esc(DB.rep.c) : "")) + "</div>";
+        (DB.etat === "attente" ? "⏸️ Exécution suspendue : le demandeur confirme « pas un doublon » (avec justification) ou Walid / DG décident." : (DB.etat === "confirmé" ? "✅ Pas un doublon" : "🚫 Bloquée") + " — " + esc((DB.rep || {}).par || "") + (DB.rep && DB.rep.c ? " : " + esc(DB.rep.c) : "")) + "</div>";
       if (DB.etat === "attente" && (role === "DG" || role === "Walid"))
         hD += "<div class='ligne'>" + (DB.avec || []).map(function (n) { return "<button class='bouton second fnDbV' data-no='" + esc(n) + "'>👁️ Voir " + esc(n) + "</button>"; }).join("") + "</div>" +
           "<div class='ligne'><button class='bouton' id='fnDbOk'>✅ Pas un doublon (exécuter)</button><button class='bouton second' id='fnDbNo'>🚫 Bloquer (doublon)</button></div>";
+      var moiDem = S.agent && String(d.demandeur || "").toUpperCase() === String(S.agent.nom || "").toUpperCase();
+      if (DB.etat === "attente" && role !== "DG" && role !== "Walid" && moiDem)
+        hD += "<div class='ligne'>" + (DB.avec || []).map(function (n) { return "<button class='bouton second fnDbV' data-no='" + esc(n) + "'>👁️ Voir " + esc(n) + "</button>"; }).join("") + "</div>" +
+          "<button class='bouton' id='fnDbOp'>✅ Pas un doublon (justifier)</button><div class='info'>Walid et le DG seront informés de votre justification.</div>";
       A.insertAdjacentHTML("beforeend", hD + "</div>");
+      if ($("fnDbOp")) $("fnDbOp").onclick = function () {
+        var m = prompt(d.no + " n'est pas un doublon de " + DB.avec.join(", ") + " :\npourquoi ? (ex. 2e livraison d'eau de la journée)"); if (m === null) return;
+        if (m.trim().length < 3) { alert("La justification est obligatoire."); return; }
+        envoyerFin("decideDoublon", { no: d.no, confirmer: true, commentaire: m.trim() }, "Doublon écarté " + d.no, d.no);
+      };
       document.querySelectorAll(".fnDbV").forEach(function (b) { b.onclick = function () { ouvrirDemandeFin(b.getAttribute("data-no")); }; });
       if ($("fnDbOk")) $("fnDbOk").onclick = function () {
         if (!confirm("Confirmer que " + d.no + " n'est PAS un doublon de " + DB.avec.join(", ") + " ? Elle pourra être exécutée.")) return;
