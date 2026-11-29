@@ -5566,6 +5566,7 @@
       "<label>Relevé de la banque (Excel .xlsx conseillé, ou PDF)</label><input id='abF' type='file' multiple accept='.xlsx,.xls,.csv,.pdf,application/pdf'><div class='info' style='margin:2px 0'>Un ou plusieurs relevés du même compte (sélection multiple) : les lignes communes ne sont comptées qu'une fois.</div>" +
       "<div class='info' id='abI'>" + (AUD.lignes ? "📄 " + esc(AUD.fichier) + " : " + AUD.lignes.length + " ligne(s) lue(s), du " + esc(AUD.lignes.reduce(function (m, l) { return !m || l.d < m ? l.d : m; }, "")) + " au " + esc(AUD.lignes.reduce(function (m, l) { return l.d > m ? l.d : m; }, "")) +
         " · débits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.debit; }, 0)) + " · crédits " + gnf(AUD.lignes.reduce(function (t, l) { return t + l.credit; }, 0)) +
+          " <button class='bouton second' id='abFx' style='width:auto;display:inline-block;margin:0 0 0 6px;padding:2px 8px'>✕ Retirer le fichier</button>" +
           (AUD.fusion ? "<br>📎 " + AUD.fusion.fichiers.length + " relevés réunis : " + esc(AUD.fusion.fichiers.join(" · ")) + (AUD.fusion.doublons ? " · " + AUD.fusion.doublons + " ligne(s) en commun comptée(s) une seule fois" : "") + " · copie Drive non gardée (plusieurs fichiers)" : "") : esc(AUD.msg || "Le fichier est lu sur l'appareil ; seules les lignes (date, libellé, montants) sont envoyées.")) + "</div>" +
       "<label>📅 Période à auditer <span class='info'>(facultatif : vide = tout le relevé)</span></label><div class='ligne' style='gap:6px'><input type='date' id='abDu' value='" + esc(AUD.du || "") + "'><input type='date' id='abAu' value='" + esc(AUD.au || "") + "'>" +
         (AUD.du || AUD.au ? "<button class='bouton second' id='abPx' style='width:auto;margin:6px 0 0'>✕</button>" : "") + "</div>" +
@@ -5647,7 +5648,10 @@
         if ($("abCv") && AUD.compte + "|" + (AUD.du || "") + "|" + (AUD.au || "") === k) $("abCv").innerHTML = couvHtml(AUD.cv.c, "Relevés en mémoire pour " + AUD.compte + (AUD.du || AUD.au ? " (période choisie)" : " (depuis le début de Base)")); },
         function () { AUD.cvEnCours = ""; if ($("abCv")) $("abCv").innerHTML = ""; });
     })();
-    $("abC").onchange = function () { AUD.compte = this.value; AUD.res = null; afficherAudit(); };
+    $("abC").onchange = function () { var av = AUD.compte; AUD.compte = this.value; AUD.res = null;
+      if (AUD.lignes && av && av !== AUD.compte) { AUD.lignes = null; AUD.lus = null; AUD.fusion = null; AUD.fichier = ""; AUD.fichierData = null; AUD.msg = "Fichier retiré (autre compte) : choisissez le relevé de " + AUD.compte + ", ou comparez avec les relevés en mémoire."; }
+      afficherAudit(); };
+    if ($("abFx")) $("abFx").onclick = function () { AUD.lignes = null; AUD.lus = null; AUD.fusion = null; AUD.fichier = ""; AUD.fichierData = null; AUD.res = null; AUD.msg = ""; afficherAudit(); };
     $("abF").onchange = function () {
       var F = Array.prototype.slice.call(this.files || []); if (!F.length) return;
       AUD.res = null; AUD.lignes = null; AUD.fichier = F.map(function (f) { return f.name; }).join(" + "); AUD.fichierData = null; AUD.lien = ""; AUD.fusion = null;
