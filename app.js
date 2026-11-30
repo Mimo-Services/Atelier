@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-30 OC";
+  var VERSION_APP = "2026-11-30 OD";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5254,7 +5254,10 @@
         l.t.sort(function (a, b) { return a.x - b.x; });
         var txt = l.t.map(function (t) { return t.s; }).join(" "), n = relSansAccent(txt);
         if (L.ouverture === undefined && !L.length && /solde\s*(de\s*)?d[eé]part|solde\s*initial|ancien\s*solde|solde\s*pr[eé]c[eé]dent|solde\s*d.ouverture|report\s*(a\s*)?nouveau|opening\s*balance/.test(n)) {   // solde d'ouverture (relevés sans colonne Solde)
-          var mo = txt.replace(/\b\d{1,2}[\s\/.\-]+(?:[A-Za-zéûÉÛ]{3,9}\.?|\d{1,2})[\s\/.\-]+\d{2,4}\b/g, " ").match(/(-?\d[\d\s  .,]*\d)\s*$/); if (mo && relNombre(mo[1]) !== null) L.ouverture = relNombre(mo[1]);
+          var mo = txt.replace(/\b\d{1,2}[\s\/.\-]+(?:[A-Za-zéûÉÛ]{3,9}\.?|\d{1,2})[\s\/.\-]+\d{2,4}\b/g, " ").match(/(-?\d[\d\s  .,]*\d)\s*$/); if (mo && relNombre(mo[1]) !== null) { L.ouverture = relNombre(mo[1]); L.ouvS = mo[1].replace(/\s/g, ""); }
+        }
+        if (L.cloture === undefined && L.length && /solde\s*(de\s*)?(fin|final|cl[oô]ture)|nouveau\s*solde|closing\s*balance/.test(n)) {   // solde de clôture : contrôle (et « 58,742 » = 58.742 si besoin)
+          var mc = txt.replace(/\b\d{1,2}[\s\/.\-]+(?:[A-Za-zéûÉÛ]{3,9}\.?|\d{1,2})[\s\/.\-]+\d{2,4}\b/g, " ").match(/(-?\d[\d\s  .,]*\d)\s*$/); if (mc && relNombre(mc[1]) !== null) { L.cloture = relNombre(mc[1]); L.cloS = mc[1].replace(/\s/g, ""); }
         }
         // Relevé à colonne unique « Montant » signée (DIAMA…) : Date opération · Date valeur · Référence · Montant · Libellé · Solde.
         if (!/(debit|retrait)/.test(n) && /\bmontant\b/.test(n) && /\bsolde\b/.test(n) && !/\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4}/.test(txt)) {
@@ -5314,6 +5317,11 @@
       OP.forEach(function (o) { var lib = o.parts.sort(function (a, b) { return a.y - b.y; }).map(function (z) { return z.s; }).filter(String).join(" ").replace(/\s+/g, " ").trim();
         L.push({ d: o.d, lib: (lib + (o.ref ? " · " + o.ref : "")).trim(), debit: o.mt < 0 ? -o.mt : 0, credit: o.mt > 0 ? o.mt : 0, solde: o.so }); });
       if (L.length > 1 && L[0].d > L[L.length - 1].d) L.reverse();   // relevé du plus récent au plus ancien
+    }
+    // Soldes « 58,742 » (virgule décimale, 3 décimales : BIAT) lus 58 742 : la version qui boucle ouverture + mouvements = clôture l'emporte.
+    if (L.length && L.ouverture !== undefined && L.cloture !== undefined) {
+      var sig = L.reduce(function (t, x) { return t + x.credit - x.debit; }, 0), alt = function (v, s0) { var A = [v]; if (/^-?\d{1,3},\d{3}$/.test(s0 || "")) A.push(parseFloat(s0.replace(",", "."))); return A; };
+      if (Math.abs(L.ouverture + sig - L.cloture) > 0.005) alt(L.ouverture, L.ouvS).some(function (o) { return alt(L.cloture, L.cloS).some(function (c) { if (Math.abs(o + sig - c) <= 0.005) { L.ouverture = o; L.cloture = c; return true; } }); });
     }
     // Pas de colonne Solde mais un solde d'ouverture : soldes recalculés ligne à ligne.
     if (L.length && L.ouverture !== undefined && L.every(function (x) { return x.solde === null; })) { var s = L.ouverture; L.forEach(function (x) { s = Math.round((s + x.credit - x.debit) * 1000) / 1000; x.solde = s; }); }
@@ -5402,7 +5410,12 @@
         var L = relDepuisMots(mots); if (!L.length) { var L2 = relTexteMontant(mots); if (L2.length) L = L2; }
         var p1 = mots.filter(function (w) { return w.p === 1; }).sort(function (a, b) { return Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x; });
         var txt = "", y0 = null; p1.forEach(function (w) { txt += (y0 !== null && Math.abs(w.y - y0) > 4 ? "\n" : " ") + w.s; y0 = w.y; });
-        L.numero = relNumeroCompte(txt); L.periode = relPeriode(txt); return L; });
+        L.numero = relNumeroCompte(txt); L.periode = relPeriode(txt);
+        if (!L.periode && doc.numPages > 1) {   // période lue sur tout le relevé (BIAT : « Solde fin au … » en dernière page)
+          var tA = "", yA = null, pA = null; mots.slice().sort(function (a, b) { return a.p - b.p || (Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x); }).forEach(function (w) { tA += (yA !== null && (w.p !== pA || Math.abs(w.y - yA) > 4) ? "\n" : " ") + w.s; yA = w.y; pA = w.p; });
+          L.periode = relPeriode(tA);
+        }
+        return L; });
     });
   }
   // Texte « lettres espacées » (pdf.js ajoute un espace entre chaque caractère quand le PDF espace les lettres : « M o n t a n t », « 2 7 / 1 1 / 2 0 2 6 ») → recollé.
@@ -5425,7 +5438,8 @@
     var D = "(\\b\\d{1,2}(?:[\\/.\\-]\\d{1,2}[\\/.\\-]|[\\s,]*[A-Za-zéûÉÛ]{3,9}\\.?[\\s,]*|\\s+\\d{1,2}\\s+)\\d{2,4}\\b)";
     var R = [new RegExp("\\b(?:du|de|from|p[ée]riode\\s*:?)\\s*" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "gi"),
       new RegExp("(?:p[ée]riode|period|relev[ée]\\s+(?:du|de))[^\\d]{0,40}?" + D + "\\s*(?:au|à|a|to|-)\\s*" + D, "gi"),   // UBA « Période du relevé 13/08/2026 À 27/11/2026 »
-      new RegExp("(?:p[ée]riode|period)[^\\d]{0,40}?" + D + "[^\\d]{0,12}?" + D, "gi")];   // BIG « Période du : Au 01/11/2026 27/11/2026 » (texte dans le désordre)
+      new RegExp("(?:p[ée]riode|period)[^\\d]{0,40}?" + D + "[^\\d]{0,12}?" + D, "gi"),
+      new RegExp("solde\\s*(?:de\\s*)?d[ée]part\\s*(?:au|du|le)?\\s*" + D + "[\\s\\S]{0,40000}?solde\\s*(?:de\\s*)?(?:fin|final|cl[oô]ture)\\s*(?:au|du|le)?\\s*" + D, "gi")];   // BIG « Période du : Au 01/11/2026 27/11/2026 » (texte dans le désordre)
     var sep = function (x) { return x.replace(/(\d)([A-Za-zéûÉÛ])/g, "$1 $2").replace(/([A-Za-zéûÉÛ.])(\d)/g, "$1 $2").replace(/[ \t]+/g, " "); };
     txt = sep(txt);   // texte « désespacé » (DIAMA : « De14nov.2026au28nov.2026 ») : chiffres et lettres séparés avant la recherche
     for (var k = 0; k < R.length; k++) { var m; R[k].lastIndex = 0;
