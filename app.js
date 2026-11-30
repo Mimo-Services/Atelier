@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-30 NW";
+  var VERSION_APP = "2026-11-30 NX";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5766,8 +5766,17 @@
       if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); }); }; });
     if (R && $("abIns")) $("abIns").onclick = function () {
       var ch = Array.prototype.filter.call(document.querySelectorAll(".abR"), function (c) { return c.checked; }).map(function (c) { return R.recurrents[+c.getAttribute("data-i")]; });
-      if (!ch.length || !confirm("Inscrire " + ch.length + " prélèvement(s) dans Base (" + R.compte + ") ?")) return;
-      api({ api: "audit", op: "inscrire", compte: R.compte, choix: ch }, 180000).then(function (r) { alert("✅ " + r.titre + "\n" + r.message); $("abGo").click(); }, function (e) { alert("⛔ " + e.message); });
+      if (!ch.length) return;
+      var dvI = R.devise || "GNF", tauxI = 1;
+      if (dvI !== "GNF") {   // compte en devise : taux de change obligatoire (montants en GNF dans Base)
+        var memT = ""; try { memT = localStorage.getItem("tauxDevise_" + dvI) || ""; } catch (eT) {}
+        var tx = prompt("Compte en " + dvI + " : taux de change pour ces " + ch.length + " prélèvement(s).\n1 " + dvI + " = ? GNF", memT);
+        if (tx === null) return; tauxI = parseFloat(String(tx).replace(/[\s\u00a0\u202f]/g, "").replace(",", "."));
+        if (!(tauxI > 0)) { alert("⛔ Taux invalide."); return; }
+        try { localStorage.setItem("tauxDevise_" + dvI, String(tauxI)); } catch (eT2) {}
+      }
+      if (!confirm("Inscrire " + ch.length + " prélèvement(s) dans Base (" + R.compte + ")" + (dvI !== "GNF" ? " au taux 1 " + dvI + " = " + gnf(tauxI) + " GNF" : "") + " ?")) return;
+      api({ api: "audit", op: "inscrire", compte: R.compte, choix: ch, taux: tauxI }, 180000).then(function (r) { alert("✅ " + r.titre + "\n" + r.message); $("abGo").click(); }, function (e) { alert("⛔ " + e.message); });
     };
     if (R) {
       Array.prototype.forEach.call(document.querySelectorAll("[data-abc]"), function (b) { b.onclick = function () { var x = R.anomalies[+b.getAttribute("data-abc")];
