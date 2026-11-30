@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-30 OJ";
+  var VERSION_APP = "2026-11-30 OL";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -539,7 +539,10 @@
       encaissementDepuisReleve({ date: x.d, montant: Math.abs(x.m), devise: dv, compte: x.compte, lib: x.lib }); }; });
     Q("[data-ctvc]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctvc")], g = x.virInt;
       if (g.rh ? confirm("Corriger dans Base : " + mtDev(g.base.montant, dvCpt(x.compte)) + " le " + jourFr(g.base.date) + " → " + mtDev(g.total, dvCpt(x.compte)) + " le " + fr(g.d) + " (montant réel de la banque) ?") : confirm("Corriger dans Base : " + gnf(g.base.montant) + " le " + jourFr(g.base.date) + " → " + gnf(g.total) + " le " + fr(g.d) + "\n(" + gnf(g.main) + " viré + " + g.frais.length + " frais)" + (g.fraisBase && g.fraisBase.length ? "\n" + g.fraisBase.length + " frais inscrits à part seront retirés." : "")))
-        ctlAction({ op: "virIntCorriger", cle: x.cle, taux: (function () { try { return +localStorage.getItem("tauxDevise_" + dvCpt(x.compte)) || 0; } catch (e) { return 0; } })() }, b, "✔ Corriger dans Base"); }; });
+        { var dvX = dvCpt(x.compte), txX = 0; try { txX = +localStorage.getItem("tauxDevise_" + dvX) || 0; } catch (e) {}
+          if (!g.rh && dvX !== "GNF") { var tq2 = prompt("Compte en " + dvX + " : taux de change pour la ligne de frais.\n1 " + dvX + " = ? GNF", txX || ""); if (tq2 === null) return;
+            txX = parseFloat(String(tq2).replace(/[\s\u00a0\u202f]/g, "").replace(",", ".")); if (!(txX > 0)) { alert("⛔ Taux invalide."); return; } try { localStorage.setItem("tauxDevise_" + dvX, String(txX)); } catch (e2) {} }
+          ctlAction({ op: "virIntCorriger", cle: x.cle, taux: txX }, b, "✔ Corriger dans Base"); } }; });
     Q("[data-ctar]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctar")];
       AUD.motif = x.lib.replace(/\s*-?\s*Ref No.*$/i, "").replace(/\d{6,}/g, "").replace(/[-–·:]+/g, " ").trim().split(/\s+/).slice(0, 2).join(" "); AUD.edit = null; afficherAudit("regles"); }; });
     Q("[data-ctac]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctac")];
@@ -5872,6 +5875,10 @@
       else if (!confirm("Corriger dans Base :\n" + g.base.lib.substring(0, 80) + "\nVirement : " + mtDev(g.base.montant, R.devise) + " le " + jourFr(g.base.date) + "  →  " + mtDev(g.main, R.devise) + " le " + g.d.split("-").reverse().join("/") + "\nFrais (" + g.frais.length + ") : " + mtDev(g.total - g.main, R.devise) + " sur une ligne « Frais de virement » à part (DG CAIXA EURO → Dépenses personnelles DG, sinon Exploitation)" + (g.fraisBase.length ? "\n" + g.fraisBase.length + " ancienne(s) ligne(s) de frais remplacée(s)." : "") + "\nLa demande DuoCore liée est mise à jour.")) return;
       b.disabled = true; b.textContent = "⏳…";
       var txV = 0; try { txV = +localStorage.getItem("tauxDevise_" + (R.devise || "GNF")) || 0; } catch (eTx) {}
+      if (!g.rh && R.devise && R.devise !== "GNF") {   // ligne « Frais de virement » en devise : taux confirmé
+        var tq = prompt("Compte en " + R.devise + " : taux de change pour la ligne de frais.\n1 " + R.devise + " = ? GNF", txV || ""); if (tq === null) { b.disabled = false; b.textContent = "✔ Corriger dans Base"; return; }
+        txV = parseFloat(String(tq).replace(/[\s\u00a0\u202f]/g, "").replace(",", ".")); if (!(txV > 0)) { alert("⛔ Taux invalide."); b.disabled = false; b.textContent = "✔ Corriger dans Base"; return; }
+        try { localStorage.setItem("tauxDevise_" + R.devise, String(txV)); } catch (eTx2) {} }
       api({ api: "audit", op: "virIntCorriger", compte: R.compte, groupe: g, taux: txV }, 180000).then(function (r) { alert("✅ " + r.titre + "\n" + r.message); AUD.garderPos = true; setTimeout(function () { $("abGo").click(); }, 3000); }, function (e) { alert("⛔ " + e.message); b.disabled = false; b.textContent = "✔ Corriger dans Base"; }); }; });
     if (R) Array.prototype.forEach.call(document.querySelectorAll("[data-abvn]"), function (b) { b.onclick = function () { var g = R.virInt[+b.getAttribute("data-abvn")];
       var ouvrir = function () { var cF = ((S.fin && S.fin.comptes) || []).concat((S.treso && S.treso.comptes) || []).filter(function (c) { return String(c.nom).toUpperCase() === String(R.compte).toUpperCase() && c.societe; })[0];
