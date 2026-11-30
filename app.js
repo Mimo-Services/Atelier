@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-30 OE";
+  var VERSION_APP = "2026-11-30 OH";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5869,7 +5869,7 @@
     if ($("abEaP")) $("abEaP").onclick = function () { AUD.relPeriode = R.ecartAnterieur && R.ecartAnterieur.releve; AUD.du = this.getAttribute("data-du"); AUD.au = this.getAttribute("data-au"); AUD.res = null; AUD.lignes = null; AUD.fichier = ""; AUD.msg = "Choisissez le relevé qui couvre la période (lien ci-dessus), puis « Comparer avec Base »."; afficherAudit(); window.scrollTo(0, 0); };
     if (R) Array.prototype.forEach.call(document.querySelectorAll("[data-abvc]"), function (b) { b.onclick = function () { var g = R.virInt[+b.getAttribute("data-abvc")];
       if (g.rh) { if (!confirm("Corriger dans Base :\n" + g.base.lib.substring(0, 80) + "\n" + mtDev(g.base.montant, R.devise) + " le " + jourFr(g.base.date) + "  →  " + mtDev(g.total, R.devise) + " le " + g.d.split("-").reverse().join("/") + " (montant réel de la banque)\nLa demande DuoCore liée est mise à jour.")) return; }
-      else if (!confirm("Corriger dans Base :\n" + g.base.lib.substring(0, 80) + "\n" + gnf(g.base.montant) + " le " + jourFr(g.base.date) + "  →  " + gnf(g.total) + " le " + g.d.split("-").reverse().join("/") + "\n(" + gnf(g.main) + " viré + " + g.frais.length + " frais)" + (g.fraisBase.length ? "\n\n" + g.fraisBase.length + " frais inscrits à part seront retirés de Base (leurs demandes annulées)." : "") + "\nLa demande DuoCore liée est mise à jour.")) return;
+      else if (!confirm("Corriger dans Base :\n" + g.base.lib.substring(0, 80) + "\n" + mtDev(g.base.montant, R.devise) + " le " + jourFr(g.base.date) + "  →  " + mtDev(g.total, R.devise) + " le " + g.d.split("-").reverse().join("/") + "\n(" + mtDev(g.main, R.devise) + " viré + " + g.frais.length + " frais)" + (g.fraisBase.length ? "\n\n" + g.fraisBase.length + " frais inscrits à part seront retirés de Base (leurs demandes annulées)." : "") + "\nLa demande DuoCore liée est mise à jour.")) return;
       b.disabled = true; b.textContent = "⏳…";
       api({ api: "audit", op: "virIntCorriger", compte: R.compte, groupe: g }, 180000).then(function (r) { alert("✅ " + r.titre + "\n" + r.message); AUD.garderPos = true; setTimeout(function () { $("abGo").click(); }, 3000); }, function (e) { alert("⛔ " + e.message); b.disabled = false; b.textContent = "✔ Corriger dans Base"; }); }; });
     if (R) Array.prototype.forEach.call(document.querySelectorAll("[data-abvn]"), function (b) { b.onclick = function () { var g = R.virInt[+b.getAttribute("data-abvn")];
