@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-30 OA";
+  var VERSION_APP = "2026-11-30 OB";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1335,14 +1335,18 @@
   // Doublon possible déjà exécuté : demande exécutée semblable à une autre exécutée avant elle (≤ 72 h), non encore tranchée par Walid / le DG.
   function finDoublonsExec(d) {
     if (!S.fin || d.statut !== "Exécutée" || (d.doublon && d.doublon.etat) || !(S.fin.role === "DG" || S.fin.role === "Walid")) return [];
+    if (finDblExempt(d)) return [];
     var tx = d.execute || d.date;
     return S.fin.demandes.filter(function (z) {
       var tz = z.execute || z.date;
       return z.no !== d.no && z.statut === "Exécutée" && (!d.groupe || z.groupe !== d.groupe) && z.type === d.type && z.op === d.op && z.compte === d.compte && z.contrepartie === d.contrepartie
         && z.devise === d.devise && Math.abs(z.montant - d.montant) <= 0.5 && (d.fournisseur || "") === (z.fournisseur || "") && (d.personnel || "") === (z.personnel || "")
-        && (tz < tx || (tz === tx && z.no < d.no)) && tx - tz < 72 * 3600000 && finObjetsProches(z.objet, d.objet);
+        && (tz < tx || (tz === tx && z.no < d.no)) && tx - tz < 72 * 3600000 && finMemeEffet(z, d) && finObjetsProches(z.objet, d.objet);
     });
   }
+  // Dates d'effet différentes (ex. frais de septembre et frais d'octobre) : pas un doublon. Petits montants / dépenses récurrentes : pas de contrôle (comme le serveur).
+  function finMemeEffet(a, b) { return !(a.dateEffet && b.dateEffet && isoJour(a.dateEffet) !== isoJour(b.dateEffet)); }
+  function finDblExempt(d) { var g = +d.gnf || Math.round((+d.montant || 0) * (+d.taux || 1)); return g < 110000 || /\b(eaux?|transports?|carburant|essence|gasoil|gas-oil|encouragement|manger|nourriture|repas|dejeuner|ration|taxi|moto)\b/.test(String(d.objet || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()); }
   // Objets semblables : mêmes mots significatifs (≥ 70 % du plus court), repères [..] ignorés (même règle que le script).
   function finMotsObjet(v) {
     var VIDES = ["les", "des", "du", "de", "la", "le", "pour", "avec", "sur", "dans", "par", "aux", "une", "un", "et", "mois"], A = [];
