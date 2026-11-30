@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-30 OD";
+  var VERSION_APP = "2026-11-30 OE";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -462,9 +462,10 @@
           var cand = AB.filter(function (z) { return z.compte === cpt && z.sens !== x.sens && (z.m < 0) === (x.m < 0); })
             .sort(function (a, b) { return Math.abs(Math.abs(a.m) - Math.abs(x.m)) - Math.abs(Math.abs(b.m) - Math.abs(x.m)); });
           h += "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between;gap:8px'><span>" + (rel ? "⚠️ <b>Sur le relevé, absente de Base</b>" : "❓ <b>Dans Base, absente du relevé</b>") + "<br>" + esc(fr(x.d)) + " · " + esc(x.lib) + "</span>" +
-            "<b style='white-space:nowrap;color:" + (x.m < 0 ? "#ff8a80" : "#81c784") + "'>" + gnf(x.m) + "</b></div>" + (x.note ? "<div class='info' style='margin:2px 0;color:#ffb74d'>" + esc(x.note) + "</div>" : "") +
+            "<b style='white-space:nowrap;color:" + (x.m < 0 ? "#ff8a80" : "#81c784") + "'>" + mtDev(x.m, dvCpt(x.compte)) + "</b></div>" + (x.note ? "<div class='info' style='margin:2px 0;color:#ffb74d'>" + esc(x.note) + "</div>" : "") +
             "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:4px'>" +
-            (x.virInt ? "<div class='info' style='margin:0 0 4px;width:100%'>" + gnf(x.virInt.main) + " viré + " + x.virInt.frais.length + " frais · " + (x.virInt.base ? "Base : " + gnf(x.virInt.base.montant) + " le " + jourFr(x.virInt.base.date) + " → " + gnf(x.virInt.total) + (x.virInt.fraisBase && x.virInt.fraisBase.length ? " · " + x.virInt.fraisBase.length + " frais à part retirés" : "") : "aucune écriture dans Base") + "</div>" +
+            (x.virInt && x.virInt.rh ? "<div class='info' style='margin:0 0 4px;width:100%'>👥 Base : " + mtDev(x.virInt.base.montant, dvCpt(x.compte)) + " le " + jourFr(x.virInt.base.date) + " → montant réel " + mtDev(x.virInt.total, dvCpt(x.compte)) + "</div><button class='bouton' data-ctvc='" + i + "' style='width:auto;margin:0;padding:4px 10px'>✔ Corriger dans Base</button>" :
+             x.virInt ? "<div class='info' style='margin:0 0 4px;width:100%'>" + gnf(x.virInt.main) + " viré + " + x.virInt.frais.length + " frais · " + (x.virInt.base ? "Base : " + gnf(x.virInt.base.montant) + " le " + jourFr(x.virInt.base.date) + " → " + gnf(x.virInt.total) + (x.virInt.fraisBase && x.virInt.fraisBase.length ? " · " + x.virInt.fraisBase.length + " frais à part retirés" : "") : "aucune écriture dans Base") + "</div>" +
               (x.virInt.base ? "<button class='bouton' data-ctvc='" + i + "' style='width:auto;margin:0;padding:4px 10px'>✔ Corriger dans Base</button>" : "<button class='bouton second' data-ctac='" + i + "' style='width:auto;margin:0;padding:4px 10px'>➕ Créer l'écriture</button>")
             : rel ? "<button class='bouton second' data-ctac='" + i + "' style='width:auto;margin:0;padding:4px 10px'>➕ Créer l'écriture</button><button class='bouton second' data-ctar='" + i + "' style='width:auto;margin:0;padding:4px 10px'>🔁 En faire un récurrent</button>" +
               (x.m > 0 ? "<button class='bouton second' data-ctec='" + i + "' style='width:auto;margin:0;padding:4px 10px'>💵 Encaissement client</button>" : "") : "") +
@@ -537,7 +538,7 @@
       var dv = (cF && cF.devise) || (/\b(EURO|EUR)\b/i.test(x.compte) ? "EURO" : /\bUSD\b/i.test(x.compte) ? "USD" : "GNF");
       encaissementDepuisReleve({ date: x.d, montant: Math.abs(x.m), devise: dv, compte: x.compte, lib: x.lib }); }; });
     Q("[data-ctvc]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctvc")], g = x.virInt;
-      if (confirm("Corriger dans Base : " + gnf(g.base.montant) + " le " + jourFr(g.base.date) + " → " + gnf(g.total) + " le " + fr(g.d) + "\n(" + gnf(g.main) + " viré + " + g.frais.length + " frais)" + (g.fraisBase && g.fraisBase.length ? "\n" + g.fraisBase.length + " frais inscrits à part seront retirés." : "")))
+      if (g.rh ? confirm("Corriger dans Base : " + mtDev(g.base.montant, dvCpt(x.compte)) + " le " + jourFr(g.base.date) + " → " + mtDev(g.total, dvCpt(x.compte)) + " le " + fr(g.d) + " (montant réel de la banque) ?") : confirm("Corriger dans Base : " + gnf(g.base.montant) + " le " + jourFr(g.base.date) + " → " + gnf(g.total) + " le " + fr(g.d) + "\n(" + gnf(g.main) + " viré + " + g.frais.length + " frais)" + (g.fraisBase && g.fraisBase.length ? "\n" + g.fraisBase.length + " frais inscrits à part seront retirés." : "")))
         ctlAction({ op: "virIntCorriger", cle: x.cle }, b, "✔ Corriger dans Base"); }; });
     Q("[data-ctar]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctar")];
       AUD.motif = x.lib.replace(/\s*-?\s*Ref No.*$/i, "").replace(/\d{6,}/g, "").replace(/[-–·:]+/g, " ").trim().split(/\s+/).slice(0, 2).join(" "); AUD.edit = null; afficherAudit("regles"); }; });
@@ -1319,7 +1320,11 @@
       .then(function () { rafFin = null; }, function (e) { rafFin = null; throw e; });
     return rafFin;
   }
-  function gnf(v) { return Math.round(+v || 0).toLocaleString("fr-FR"); }
+  // GNF_DEC : décimales affichées (2 pendant l'affichage d'un audit de compte en devise : « −0,60 » au lieu de « −1 »).
+  var GNF_DEC = 0;
+  function gnf(v) { return GNF_DEC ? (+v || 0).toLocaleString("fr-FR", { minimumFractionDigits: GNF_DEC, maximumFractionDigits: GNF_DEC }) : Math.round(+v || 0).toLocaleString("fr-FR"); }
+  function dvCpt(c) { c = String(c || ""); return /\b(EURO|EUR)\b/i.test(c) ? "EURO" : /\bUSD\b/i.test(c) ? "USD" : /\bTND\b/i.test(c) ? "TND" : "GNF"; }
+  function mtDev(v, dv) { return dv && dv !== "GNF" ? (+v || 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Math.round(+v || 0).toLocaleString("fr-FR"); }
   function finAttente(no) { return S.file.filter(function (x) { return x.type === "fin" && x.donnees && (x.donnees.no === no || (x.donnees.demande && x.donnees.demande.no === no)); }); }
   function finATraiter(d) {
     var F = S.fin, role = F && F.role;
@@ -5687,7 +5692,7 @@
       "<button class='bouton' id='abGo'" + (AUD.lignes || (AUD.du && AUD.au) ? "" : " disabled") + ">🔎 Comparer avec Base" + (!AUD.lignes && AUD.du && AUD.au ? " (relevés en mémoire)" : AUD.du || AUD.au ? " (période choisie)" : "") + "</button>" +
       "<button class='bouton second' id='abImp' style='margin-top:6px'>🧠 Importer les relevés déjà dans Drive" + (AUD.compte ? " (" + esc(AUD.compte) + ")" : " (tous les comptes)") + "</button></div>";
     if (R) {
-      var dv = R.devise || "";
+      var dv = R.devise || ""; GNF_DEC = dv && dv !== "GNF" ? 2 : 0;
       h += "<div class='carte pleine'><h3>Résultat · " + esc(R.compte) + "</h3>" + (R.avertissement ? "<div class='carte ko' style='margin:0 0 6px;padding:8px'>⚠️ " + esc(R.avertissement) + "</div>" : "") + (R.lien ? "<div class='info' style='margin:0 0 4px'>📎 <a href='" + esc(R.lien) + "' target='_blank' rel='noopener'>Copie du relevé gardée dans Drive</a></div>" : "") + "<table>" +
         (R.associees && R.associees.length ? "<tr><td colspan='2' style='background:rgba(46,125,50,.12)'>✔️ <b>Résolues dans cette session (" + R.associees.length + ")</b><br><small>" + R.associees.map(esc).join("<br>") + "</small></td></tr>" : "") +
         (R.inscritsAuto && R.inscritsAuto.length ? "<tr><td colspan='2' style='background:rgba(46,125,50,.12)'>🔁 <b>" + R.inscritsAuto.length + " frais bancaire(s) inscrit(s) automatiquement dans Base</b><br><small>" + R.inscritsAuto.map(esc).join("<br>") + "</small></td></tr>" : "") +
@@ -5698,7 +5703,8 @@
         "<tr><td>Période comparée</td><td class='v'>" + esc(R.du) + " → " + esc(R.au) + " (" + R.nb + " lignes" + (R.ignorees ? ", " + R.ignorees + " antérieures au début de Base ignorées" : "") + ")</td></tr>" +
         (R.alignees ? "<tr><td colspan='2' class='info'>📅 " + R.alignees + " date(s) de Base alignée(s) sur le relevé</td></tr>" : "") +
         "<tr><td>✅ Pointées (dans Base)</td><td class='v'>" + R.pointees.length + "</td></tr><tr><td>🔁 Prélèvements récurrents</td><td class='v'>" + R.recurrents.length + "</td></tr>" +
-        ((R.virInt || []).some(function (g) { return g.etat !== "ok"; }) ? "<tr><td>🌍 Virements internationaux à corriger / créer</td><td class='v'><b style='color:#c62828'>" + R.virInt.filter(function (g) { return g.etat !== "ok"; }).length + "</b></td></tr>" : "") +
+        ((R.virInt || []).some(function (g) { return g.etat !== "ok" && !g.rh; }) ? "<tr><td>🌍 Virements internationaux à corriger / créer</td><td class='v'><b style='color:#c62828'>" + R.virInt.filter(function (g) { return g.etat !== "ok" && !g.rh; }).length + "</b></td></tr>" : "") +
+        ((R.virInt || []).some(function (g) { return g.rh; }) ? "<tr><td>👥 Salaires RH : montant à corriger</td><td class='v'><b style='color:#c62828'>" + R.virInt.filter(function (g) { return g.rh; }).length + "</b></td></tr>" : "") +
         "<tr><td>⚠️ Sur le relevé, absentes de Base</td><td class='v'><b style='color:" + (R.anomalies.length ? "#c62828" : "#2e7d32") + "'>" + R.anomalies.length + "</b></td></tr>" +
         "<tr><td>❓ Dans Base, absentes du relevé</td><td class='v'><b style='color:" + (R.absents.some(function (x) { return !x.apres; }) ? "#e65100" : "#2e7d32") + "'>" + R.absents.filter(function (x) { return !x.apres; }).length + "</b></td></tr>" +
         (R.soldeReleve !== null ? "<tr style='border-top:2px solid var(--bord)'><td><b>Solde relevé au " + esc(R.soldeAu.split("-").reverse().join("/")) + "</b></td><td class='v'><b>" + gnf(R.soldeReleve) + " " + esc(dv) + "</b></td></tr>" +
@@ -5706,9 +5712,15 @@
           "<tr><td><b>Écart</b></td><td class='v'><b style='color:" + (Math.abs(R.ecart || 0) > 0.5 ? "#c62828" : "#2e7d32") + "'>" + (R.ecart === null ? "—" : gnf(R.ecart)) + "</b></td></tr>" : "") + "</table></div>";
       if (R.ouverture && R.ouverture.releve !== null && R.ouverture.base !== null && Math.abs(R.ouverture.ecart || 0) > 1 && !R.ecartAnterieur) { var frO = function (x) { return String(x || "").split("-").reverse().join("/"); };
         h += "<div class='carte pleine' style='border-color:#ffb74d'><h3>💡 Solde de départ de Base</h3><div class='info'>Solde de la banque au " + esc(frO(R.ouverture.releveAu)) + " : <b>" + gnf(R.ouverture.releve) + "</b> · solde de départ dans Base (" + esc(frO(R.ouverture.debut)) + ") : <b>" + gnf(R.ouverture.base) + "</b> · différence <b style='color:#ff8a80'>" + gnf(R.ouverture.ecart) + "</b></div></div>"; }
-      if ((R.virInt || []).length) { var frV = function (x) { return String(x || "").split("-").reverse().join("/"); }, nOkV = R.virInt.filter(function (g) { return g.etat === "ok"; }).length, nAV = R.virInt.length - nOkV;
+      var RHv = (R.virInt || []).filter(function (g) { return g.rh; });
+      if (RHv.length) h += "<div class='carte pleine' style='border-color:#ffb74d'><h3>👥 Salaires / virements RH : montant réel de la banque (" + RHv.length + ")</h3><div class='info'>Même opération, petit écart de montant (≤ 3 %, ± 7 jours) : un clic remplace le montant estimé de Base par celui du relevé (et met à jour la demande DuoCore).</div>" +
+        R.virInt.map(function (g, i) { if (!g.rh) return ""; var frR = function (x) { return String(x || "").split("-").reverse().join("/"); };
+          return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between;gap:8px'><span><b>" + esc(frR(g.d)) + " · " + esc(g.lib) + "</b></span><b style='white-space:nowrap;color:#ff8a80'>−" + gnf(g.total) + "</b></div>" +
+            "<div style='margin:4px 0;padding:6px 8px;border-radius:8px;background:rgba(255,183,77,.12)'>Base : <b>" + gnf(g.base.montant) + "</b> le " + jourFr(g.base.date) + " · " + esc(g.base.lib) + "<br>→ banque : <b>" + gnf(g.total) + "</b> le " + esc(frR(g.d)) + " (écart " + gnf(g.total - g.base.montant) + ")" +
+            "<br><button class='bouton' data-abvc='" + i + "' style='width:auto;padding:4px 10px;margin:4px 0 0'>✔ Corriger dans Base</button></div></div>"; }).join("") + "</div>";
+      if ((R.virInt || []).some(function (g) { return !g.rh; })) { var frV = function (x) { return String(x || "").split("-").reverse().join("/"); }, nOkV = R.virInt.filter(function (g) { return g.etat === "ok"; }).length, nAV = R.virInt.filter(function (g) { return !g.rh; }).length - nOkV;
         h += "<div class='carte pleine'><h3>🌍 Virements internationaux" + (nAV ? " à traiter (" + nAV + ")" : "") + "</h3><div class='info'>Montant viré + frais de la banque regroupés : un seul total dans Base." + (nOkV ? " ✅ " + nOkV + " déjà correct(s) dans Base (dans « Lignes pointées »)." : "") + "</div>" +
-          R.virInt.map(function (g, i) { if (g.etat === "ok") return "";
+          R.virInt.map(function (g, i) { if (g.etat === "ok" || g.rh) return "";
             return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between;gap:8px'><span><b>" + esc(frV(g.d)) + " · " + esc(g.lib) + "</b><br><span class='info' style='margin:0'>" + gnf(g.main) + " viré + " + g.frais.length + " frais (" + g.frais.map(function (f) { return gnf(f.m); }).join(" + ") + ")</span></span><b style='white-space:nowrap;color:#ff8a80'>−" + gnf(g.total) + "</b></div>" +
               (g.etat === "ok" ? "<div class='info' style='margin:2px 0;color:#81c784'>✅ Base correcte : " + esc(g.base.lib) + "</div>"
               : g.etat === "corriger" ? "<div style='margin:4px 0;padding:6px 8px;border-radius:8px;background:rgba(255,183,77,.12)'>Base : <b>" + gnf(g.base.montant) + "</b> le " + jourFr(g.base.date) + " · " + esc(g.base.lib) + "<br>→ banque : <b>" + gnf(g.total) + "</b> le " + esc(frV(g.d)) +
@@ -5763,7 +5775,7 @@
       if (ABa.length) h += "<details class='carte pleine'><summary><b>🕒 Saisies dans Base après la fin du relevé (" + ABa.length + ")</b></summary><div class='info'>Datées après le " + esc(R.au.split("-").reverse().join("/")) + " : normales si l'opération n'est pas encore passée en banque ; sinon associez-les à leur ligne du relevé (🔗).</div>" + ABa.map(lgAbs).join("") + "</details>";
       if (R.pointees.length) h += "<details class='carte pleine'><summary><b>✅ Lignes pointées (" + R.pointees.length + ")</b></summary>" + R.pointees.map(function (x) { return "<div style='border-top:1px solid var(--bord);padding:3px 0;font-size:13px'>" + esc(x.d) + " · " + esc(x.lib) + " · <b>" + gnf(x.montant) + "</b><div class='info' style='margin:0'>↔ " + esc(x.base) + "</div></div>"; }).join("") + "</details>";
     }
-    $("vueListe").innerHTML = h; montrer("vueListe");
+    GNF_DEC = 0; $("vueListe").innerHTML = h; montrer("vueListe");
     (function () {   // couverture : chargée une fois par compte + période
       var k = AUD.compte ? AUD.compte + "|" + (AUD.du || "") + "|" + (AUD.au || "") : "";
       if (!k || (AUD.cv && AUD.cv.k === k) || AUD.cvEnCours === k) return;
@@ -5856,7 +5868,8 @@
     };
     if ($("abEaP")) $("abEaP").onclick = function () { AUD.relPeriode = R.ecartAnterieur && R.ecartAnterieur.releve; AUD.du = this.getAttribute("data-du"); AUD.au = this.getAttribute("data-au"); AUD.res = null; AUD.lignes = null; AUD.fichier = ""; AUD.msg = "Choisissez le relevé qui couvre la période (lien ci-dessus), puis « Comparer avec Base »."; afficherAudit(); window.scrollTo(0, 0); };
     if (R) Array.prototype.forEach.call(document.querySelectorAll("[data-abvc]"), function (b) { b.onclick = function () { var g = R.virInt[+b.getAttribute("data-abvc")];
-      if (!confirm("Corriger dans Base :\n" + g.base.lib.substring(0, 80) + "\n" + gnf(g.base.montant) + " le " + jourFr(g.base.date) + "  →  " + gnf(g.total) + " le " + g.d.split("-").reverse().join("/") + "\n(" + gnf(g.main) + " viré + " + g.frais.length + " frais)" + (g.fraisBase.length ? "\n\n" + g.fraisBase.length + " frais inscrits à part seront retirés de Base (leurs demandes annulées)." : "") + "\nLa demande DuoCore liée est mise à jour.")) return;
+      if (g.rh) { if (!confirm("Corriger dans Base :\n" + g.base.lib.substring(0, 80) + "\n" + mtDev(g.base.montant, R.devise) + " le " + jourFr(g.base.date) + "  →  " + mtDev(g.total, R.devise) + " le " + g.d.split("-").reverse().join("/") + " (montant réel de la banque)\nLa demande DuoCore liée est mise à jour.")) return; }
+      else if (!confirm("Corriger dans Base :\n" + g.base.lib.substring(0, 80) + "\n" + gnf(g.base.montant) + " le " + jourFr(g.base.date) + "  →  " + gnf(g.total) + " le " + g.d.split("-").reverse().join("/") + "\n(" + gnf(g.main) + " viré + " + g.frais.length + " frais)" + (g.fraisBase.length ? "\n\n" + g.fraisBase.length + " frais inscrits à part seront retirés de Base (leurs demandes annulées)." : "") + "\nLa demande DuoCore liée est mise à jour.")) return;
       b.disabled = true; b.textContent = "⏳…";
       api({ api: "audit", op: "virIntCorriger", compte: R.compte, groupe: g }, 180000).then(function (r) { alert("✅ " + r.titre + "\n" + r.message); AUD.garderPos = true; setTimeout(function () { $("abGo").click(); }, 3000); }, function (e) { alert("⛔ " + e.message); b.disabled = false; b.textContent = "✔ Corriger dans Base"; }); }; });
     if (R) Array.prototype.forEach.call(document.querySelectorAll("[data-abvn]"), function (b) { b.onclick = function () { var g = R.virInt[+b.getAttribute("data-abvn")];
