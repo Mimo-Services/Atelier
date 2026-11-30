@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-30 NX";
+  var VERSION_APP = "2026-11-30 NY";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -466,7 +466,8 @@
             "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:4px'>" +
             (x.virInt ? "<div class='info' style='margin:0 0 4px;width:100%'>" + gnf(x.virInt.main) + " viré + " + x.virInt.frais.length + " frais · " + (x.virInt.base ? "Base : " + gnf(x.virInt.base.montant) + " le " + jourFr(x.virInt.base.date) + " → " + gnf(x.virInt.total) + (x.virInt.fraisBase && x.virInt.fraisBase.length ? " · " + x.virInt.fraisBase.length + " frais à part retirés" : "") : "aucune écriture dans Base") + "</div>" +
               (x.virInt.base ? "<button class='bouton' data-ctvc='" + i + "' style='width:auto;margin:0;padding:4px 10px'>✔ Corriger dans Base</button>" : "<button class='bouton second' data-ctac='" + i + "' style='width:auto;margin:0;padding:4px 10px'>➕ Créer l'écriture</button>")
-            : rel ? "<button class='bouton second' data-ctac='" + i + "' style='width:auto;margin:0;padding:4px 10px'>➕ Créer l'écriture</button><button class='bouton second' data-ctar='" + i + "' style='width:auto;margin:0;padding:4px 10px'>🔁 En faire un récurrent</button>" : "") +
+            : rel ? "<button class='bouton second' data-ctac='" + i + "' style='width:auto;margin:0;padding:4px 10px'>➕ Créer l'écriture</button><button class='bouton second' data-ctar='" + i + "' style='width:auto;margin:0;padding:4px 10px'>🔁 En faire un récurrent</button>" +
+              (x.m > 0 ? "<button class='bouton second' data-ctec='" + i + "' style='width:auto;margin:0;padding:4px 10px'>💵 Encaissement client</button>" : "") : "") +
             (cand.length ? "<select id='ctAs" + i + "' style='width:auto;flex:1 1 220px;margin:0'>" + cand.map(function (z) { return "<option value='" + esc(z.cle) + "'>" + (Math.abs(Math.abs(z.m) - Math.abs(x.m)) <= 1 ? "= " : "≠ ") + esc(fr(z.d)) + " · " + esc(z.lib.substring(0, 50)) + " · " + gnf(z.m) + "</option>"; }).join("") + "</select>" +
               "<button class='bouton second' data-ctaa='" + i + "' style='width:auto;margin:0;padding:4px 10px'>🔗 Associer</button>" : "") +
             (!rel && !cand.length ? "<span class='info' style='margin:0'>Résolue toute seule à l'audit du relevé qui la contient, ou associez-la à une ligne du relevé.</span>" : "") + "</div></div>"; });
@@ -532,6 +533,9 @@
       var R0 = x.sens === "Relevé seul" ? x : z, B0 = x.sens === "Relevé seul" ? z : x;
       if (confirm("Associer :\n• relevé " + fr(R0.d) + " · " + R0.lib.substring(0, 60) + " · " + gnf(R0.m) + "\n• Base " + fr(B0.d) + " · " + B0.lib.substring(0, 60) + " · " + gnf(B0.m) + "\n\nLa date de la ligne de Base devient celle du relevé (" + fr(R0.d) + ")." + (Math.abs(Math.abs(R0.m) - Math.abs(B0.m)) > 1 ? "\n⚠️ Montants différents." : "")))
         ctlAction({ op: "anomAssocier", cleR: R0.cle, cleB: B0.cle }, b, "🔗 Associer"); }; });
+    Q("[data-ctec]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctec")], cF = ((S.fin && S.fin.comptes) || []).concat((S.treso && S.treso.comptes) || []).filter(function (c) { return String(c.nom).toUpperCase() === String(x.compte).toUpperCase(); })[0];
+      var dv = (cF && cF.devise) || (/\b(EURO|EUR)\b/i.test(x.compte) ? "EURO" : /\bUSD\b/i.test(x.compte) ? "USD" : "GNF");
+      encaissementDepuisReleve({ date: x.d, montant: Math.abs(x.m), devise: dv, compte: x.compte, lib: x.lib }); }; });
     Q("[data-ctvc]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctvc")], g = x.virInt;
       if (confirm("Corriger dans Base : " + gnf(g.base.montant) + " le " + jourFr(g.base.date) + " → " + gnf(g.total) + " le " + fr(g.d) + "\n(" + gnf(g.main) + " viré + " + g.frais.length + " frais)" + (g.fraisBase && g.fraisBase.length ? "\n" + g.fraisBase.length + " frais inscrits à part seront retirés." : "")))
         ctlAction({ op: "virIntCorriger", cle: x.cle }, b, "✔ Corriger dans Base"); }; });
@@ -3559,15 +3563,23 @@
       });
     };
   }
-  function formulaireEncCom(idF) {
+  function formulaireEncCom(idF, pre) {
     var K = S.com, F = K.factures.filter(function (f) { return !f.paye && !comAttente(f.id).length; }).sort(function (a, b) { return a.echeance - b.echeance; });
+    // 💵 depuis une ligne de crédit du relevé : factures du même montant / devise / compte en tête, la seule correspondante présélectionnée
+    var ok = function (f) { return pre && Math.abs((+f.montant || 0) - pre.montant) <= 1 && String(f.devise || "GNF").toUpperCase() === String(pre.devise || "GNF").toUpperCase() && String(f.benef || "").toUpperCase() === String(pre.compte || "").toUpperCase(); };
+    if (pre) { F.sort(function (a, b) { return (ok(b) ? 1 : 0) - (ok(a) ? 1 : 0); }); var bons = F.filter(ok); if (!idF && bons.length === 1) idF = cleFac(bons[0]); }
     $("titre").textContent = "Encaissement";
-    $("vueListe").innerHTML = "<div class='carte'><h3>💵 Encaissement d'une facture</h3><label>Facture (payée en entier)</label><select id='enF'>" +
+    $("vueListe").innerHTML = "<div class='carte'><h3>💵 Encaissement d'une facture</h3>" +
+      (pre ? "<div style='margin:4px 0 8px;padding:8px 10px;border-radius:10px;background:var(--fond)'>Ligne du relevé : <b>" + esc(pre.date.split("-").reverse().join("/")) + " · " + gnf(pre.montant) + " " + esc(pre.devise) + "</b> sur " + esc(pre.compte) + "<br><span class='info' style='margin:0'>" + esc(pre.lib) + "</span>" +
+        (F.filter(ok).length ? "<div style='color:#81c784'>✅ " + F.filter(ok).length + " facture(s) non encaissée(s) correspondante(s) (montant, devise, compte) en tête de liste.</div>"
+          : "<div style='color:#ffb74d'>⚠️ Aucune facture non encaissée de " + gnf(pre.montant) + " " + esc(pre.devise) + " sur " + esc(pre.compte) + " : émettez d'abord la facture (contrat du client), puis revenez ici.</div><button class='bouton second' id='enCom' style='width:auto;margin:6px 0 0'>📄 Ouvrir Commercial</button>") + "</div>" : "") +
+      "<label>Facture (payée en entier)</label><select id='enF'>" +
       optsCom(F, idF, "— choisir —", cleFac, function (f) { return f.id + " · du " + jourLib(f.date) + " · " + f.client + " · " + gnf(f.montant) + " " + f.devise; }) + "</select>" +
-      "<div class='info' id='enI'></div><label>Date réelle d'encaissement (relevé bancaire)</label><input id='enD' type='date' value='" + dateISO(Date.now()) + "'>" +
+      "<div class='info' id='enI'></div><label>Date réelle d'encaissement (relevé bancaire)</label><input id='enD' type='date' value='" + (pre ? pre.date : dateISO(Date.now())) + "'>" +
       "<button class='bouton' id='enEnv' style='background:var(--vert)'>💵 Enregistrer l'encaissement</button><div class='info' id='enM'></div></div>";
     montrer("vueListe");
-    function info() { var f = F.filter(function (x) { return cleFac(x) === $("enF").value; })[0]; $("enI").textContent = f ? "Crédité sur " + f.benef + " (compte du contrat)." : ""; }
+    if ($("enCom")) $("enCom").onclick = function () { afficherCom(); };
+    function info() { var f = F.filter(function (x) { return cleFac(x) === $("enF").value; })[0]; $("enI").textContent = f ? "Crédité sur " + f.benef + " (compte du contrat)." + (pre && !ok(f) ? " ⚠️ Montant, devise ou compte différent de la ligne du relevé." : "") : ""; }
     $("enF").onchange = info; info();
     $("enEnv").onclick = function () {
       var f = F.filter(function (x) { return cleFac(x) === $("enF").value; })[0], dt = $("enD").value;
@@ -3575,6 +3587,10 @@
       if (!confirm("Encaissement " + f.id + " : " + gnf(f.montant) + " " + f.devise + " le " + dt.split("-").reverse().join("/") + " sur " + f.benef + " ?")) return;
       envoyerCom("recouvrement", { facture: f.id, dateFacture: f.date, date: dt }, "Encaissement " + f.id, function () { ficheFactureCom(cleFac(f)); });
     };
+  }
+  function encaissementDepuisReleve(pre) {
+    var go = function () { if (!S.com) { alert("⛔ Commercial indisponible (réseau)."); return; } if (!S.com.ecriture) { alert("⛔ Commercial : saisie non autorisée."); return; } formulaireEncCom(null, pre); };
+    if (S.com) go(); else rafraichirCom().then(go, function () { alert("⛔ Commercial indisponible (réseau)."); });
   }
   function formulaireRelanceCom(f) {
     $("titre").textContent = "Relance";
@@ -5650,6 +5666,7 @@
               "<br><button class='bouton' data-abp='" + i + "' data-k='" + b.k + "' style='width:auto;padding:4px 10px;margin:4px 0 0'>✅ Associer (date Base " + jourFr(b.date) + " → " + esc(x.d.split("-").reverse().join("/")) + ")</button></div>" : "";
           })() +
           "<div class='ligne' style='gap:6px;flex-wrap:wrap'><button class='bouton second' data-abc='" + i + "' style='width:auto;flex:0 0 auto;padding:4px 10px;margin:0'>➕ Créer l'écriture</button><button class='bouton second' data-abr='" + i + "' style='width:auto;flex:0 0 auto;padding:4px 10px;margin:0'>🔁 En faire un récurrent</button>" +
+          (x.montant > 0 ? "<button class='bouton second' data-abe='" + i + "' style='width:auto;flex:0 0 auto;padding:4px 10px;margin:0'>💵 Encaissement client</button>" : "") +
           (R.absents.some(function (z) { return (z.montant < 0) === (x.montant < 0); }) ? "<button class='bouton second' data-aba='" + i + "' style='width:auto;flex:0 0 auto;padding:4px 10px;margin:0'>🔗 Associer…</button>" : "") + "</div>" +
           (AUD.assoc === i ? (function () {
             var L = R.absents.filter(function (z) { return (z.montant < 0) === (x.montant < 0); }).sort(function (a, b) { return Math.abs(Math.abs(a.montant) - Math.abs(x.montant)) - Math.abs(Math.abs(b.montant) - Math.abs(x.montant)) || Math.abs(a.date - new Date(x.d).getTime()) - Math.abs(b.date - new Date(x.d).getTime()); });
@@ -5856,6 +5873,8 @@
       Array.prototype.forEach.call(document.querySelectorAll("[data-aba]"), function (b) { b.onclick = function () { var i = +b.getAttribute("data-aba"); AUD.assoc = AUD.assoc === i ? null : i; var y = window.scrollY; afficherAudit("banque"); window.scrollTo(0, y); }; });
       if ($("abAsX")) $("abAsX").onclick = function () { AUD.assoc = null; var y = window.scrollY; afficherAudit("banque"); window.scrollTo(0, y); };
       if ($("abAsOk")) $("abAsOk").onclick = function () { var x = R.anomalies[+$("abAsOk").getAttribute("data-i")], k = +$("abAsS").value; associer(x, R.absents.filter(function (z) { return z.k === k; })[0]); };
+      Array.prototype.forEach.call(document.querySelectorAll("[data-abe]"), function (b) { b.onclick = function () { var x = R.anomalies[+b.getAttribute("data-abe")];
+        encaissementDepuisReleve({ date: x.d, montant: Math.abs(x.montant), devise: R.devise || "GNF", compte: R.compte, lib: x.lib }); }; });
       Array.prototype.forEach.call(document.querySelectorAll("[data-abr]"), function (b) { b.onclick = function () { var x = R.anomalies[+b.getAttribute("data-abr")];
         AUD.motif = x.lib.replace(/\s*-?\s*Ref No.*$/i, "").replace(/\d{6,}/g, "").replace(/[-–·:]+/g, " ").trim().split(/\s+/).slice(0, 2).join(" "); AUD.edit = null; afficherAudit("regles"); }; });
     }
