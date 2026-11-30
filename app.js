@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-30 NY";
+  var VERSION_APP = "2026-11-30 OA";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1594,7 +1594,7 @@
       ligne("Fournisseur", esc(d.fournisseur)) + ligne("Facture", d.facture ? esc(d.facture) : d.refFacture ? "Réf. " + esc(d.refFacture) : "") +
       ligne("Objet", esc(d.objet)) + ligne("Mode", esc(d.mode)) + ligne("Compte", esc(d.compte) + (d.contrepartie ? " → " + esc(d.contrepartie) : "")) +
       ligne("Personnel", esc(d.personnel) + (d.motifRH ? " · " + esc(d.motifRH) : "")) +
-      ligne("Achat", d.achat && d.achat.usage && !d.achat.nature ? esc("⚡ Utilisation directe · " + d.achat.usage.type + (d.achat.usage.ref ? " : " + d.achat.usage.ref : "")) : d.achat ? esc(d.achat.nature + " · " + (d.achat.article || d.achat.designation || (d.achat.articles || []).join(", ")) + (d.achat.quantite ? " · qté " + d.achat.quantite : "") + (d.achat.magasin ? " · 🏬 " + d.achat.magasin : "")) + (d.achatId ? " [" + esc(d.achatId) + "]" : "") : "") +
+      ligne("Achat", d.achat && d.achat.usage && !d.achat.nature ? esc("⚡ Utilisation directe · " + d.achat.usage.type + (d.achat.usage.ref ? " : " + d.achat.usage.ref : "")) : d.achat ? esc(d.achat.nature + " · " + (d.achat.article || d.achat.designation || (d.achat.articles || []).join(", ")) + (d.achat.quantite ? " · qté " + d.achat.quantite : "") + (d.achat.magasin ? " · 🏬 " + d.achat.magasin : "") + (d.achat.suivi === false ? " · non suivi (" + (d.achat.stockDirect === "Non" ? "sans entrée en stock" : "entrée en stock directe") + ")" : d.achat.suivi === true ? " · suivi" : "")) + (d.achatId ? " [" + esc(d.achatId) + "]" : "") : "") +
       ligne("Projet", d.projet ? "🏗️ " + esc(d.projet) : "") + ligne("Pour le compte de", d.pourCompte ? "<b>" + esc(d.pourCompte) + "</b> (dette envers " + esc(d.societe) + ")" : "") + ligne("Bénéficiaire", esc(d.beneficiaire)) + ligne("Catégorie", esc(d.categorie)) + ligne(d.type === "Paiement RH" ? "Équivalent" : "Reçu", d.recu ? gnf(d.recu) + " " + esc(d.deviseRecue) : "") +
       (d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)" ? ligne("Mois", d.dateEffet ? moisLib(d.dateEffet) : "")
         : ligne("Date d'effet", d.dateEffet ? "<b>" + jourFr(d.dateEffet) + "</b>" : d.statut === "Exécutée" ? "= date d'exécution" : "")) +
@@ -2017,6 +2017,9 @@
       "<div id='ffAEnc'><label>Kg par boîte</label><input id='ffAKg' value='" + esc((A0.carac || {}).kg || "") + "'></div>" +
       "<div id='ffAPla' class='ligne'><div><label>Unités / rouleau</label><input id='ffAU' value='" + esc((A0.carac || {}).unites || "") + "'></div><div><label>Mètres / rouleau</label><input id='ffAM' value='" + esc((A0.carac || {}).metres || "") + "'></div></div></div>" +
       "<div id='ffAQt' class='ligne'><div><label>Quantité commandée</label><input id='ffAQ' inputmode='decimal' value='" + esc(A0.quantite || "") + "'></div><div><label>Expéditeur</label><input id='ffAExp' value='" + esc(A0.expediteur || "") + "'></div></div>" +
+      // 📍 Suivi : pré-rempli selon la catégorie (Importée = Oui, Locale = Non) ; non suivi = clôturé à l'enregistrement dans Base
+      "<div id='ffASuB' class='ligne'><div><label>📍 Suivre cet achat ?</label><select id='ffASu'" + (A0.suivi !== undefined ? " data-t='1'" : "") + "><option value='Oui'" + (A0.suivi !== false ? " selected" : "") + ">Oui : suivi (tracking, livraison)</option><option value='Non'" + (A0.suivi === false ? " selected" : "") + ">Non : pas de suivi</option></select></div>" +
+      "<div id='ffAStB'><label>Entrer en stock maintenant ?</label><select id='ffASt'><option" + (A0.stockDirect !== "Non" ? " selected" : "") + ">Oui</option><option" + (A0.stockDirect === "Non" ? " selected" : "") + ">Non</option></select></div></div><div id='ffASuI' class='info'></div>" +
       "<div id='ffAFr'><label>Type de frais</label><select id='ffATF'>" + opts(AC.typesFrais || [], A0.typeFrais, "— choisir —") + "</select>" +
       "<label>Articles concernés (le frais est réparti au prorata)</label><div id='ffAOuv'>" + (AC.ouverts.length ? AC.ouverts.map(function (o, i) {
         return "<label style='font-weight:400'><input type='checkbox' class='ffAO' value='" + esc(o.libelle) + "' style='width:auto'" + ((A0.articles || []).indexOf(o.libelle) >= 0 ? " checked" : "") + "> " + esc(o.libelle) + "</label>"; }).join("") : "<div class='info'>Aucun achat ouvert.</div>") + "</div></div>" +
@@ -2191,6 +2194,11 @@
         var ca = v("ffACat"), artCur = $("ffAArt").value || A0.article || "";
         $("ffAArt").innerHTML = opts((AC.articles || {})[ca] || [], artCur, "— choisir —");
         var cn = v("ffACatN"); vis("ffAPap", cn === "PAPIER"); vis("ffAEnc", /ENCRE/.test(cn)); vis("ffAPla", cn === "PLATINE");
+        var suV = n === "Article existant" || n === "Nouvel article";
+        vis("ffASuB", suV);
+        if (suV && !$("ffASu").getAttribute("data-t")) $("ffASu").value = cat === "Fourniture Locale" ? "Non" : "Oui";   // pré-rempli tant qu'on n'y a pas touché
+        var nonSuivi = suV && v("ffASu") === "Non"; vis("ffAStB", nonSuivi); vis("ffASuI", suV);
+        $("ffASuI").textContent = !suV ? "" : nonSuivi ? (v("ffASt") === "Oui" ? "Pas de suivi : l'achat sera clôturé à son inscription dans Base et la quantité commandée entrera en stock" + (on("ffAMagB") ? " (" + v("ffAMag") + ")" : "") + "." : "Pas de suivi : l'achat sera clôturé à son inscription dans Base, sans entrée en stock.") : "Suivi : l'achat apparaîtra dans 📦 Suivi des achats jusqu'à sa clôture.";
         $("ffAFact").textContent = t === "Facture d'achat" ? "Les détails de l'article servent au 1er règlement de cette facture ; les tranches suivantes s'ajoutent à son coût." : "";
       }
       var g = nb(v("ffMt")) * (dev === "GNF" ? 1 : nb(v("ffTaux")));
@@ -2209,7 +2217,8 @@
       $("ffRegle").innerHTML = "🔐 Validation : <b>" + regle + "</b> · 📷 " + photo + (t !== "Facture d'achat" && t !== "Opération constatée" && F.role !== "DG" ? ((t === "Mouvement de trésorerie" && (op === "Retrait" || op === "Transfert entre caisses")) || (t === "Règlement fournisseur" && mode === "Chèque" && cat === "Commission") || cat === "Commission" ? " · clôture sans autre pièce (le chèque / justificatif joint suffit)" : " · preuve du paiement à joindre après validation" + (t === "Dépense de caisse" ? " (facultative)" : "")) : "");
       $("ffEnv").textContent = t === "Opération constatée" ? "📒 Enregistrer" : "📤 Envoyer la demande";
     }
-    ["ffType", "ffPiece", "ffPay", "ffPayS", "ffDest", "ffRegM", "ffRegS", "ffRegP", "ffAvS", "ffOp", "ffOc", "ffDev", "ffSoc", "ffPc", "ffFourC", "ffMode", "ffFact", "ffCpt", "ffCtp", "ffCat", "ffAN", "ffAUs", "ffAUt", "ffACat", "ffACatN", "ffPers", "ffMotRH", "ffPrjI"].forEach(function (id) { $(id).onchange = maj; });
+    ["ffType", "ffPiece", "ffPay", "ffPayS", "ffDest", "ffRegM", "ffRegS", "ffRegP", "ffAvS", "ffOp", "ffOc", "ffDev", "ffSoc", "ffPc", "ffFourC", "ffMode", "ffFact", "ffCpt", "ffCtp", "ffCat", "ffAN", "ffAUs", "ffAUt", "ffACat", "ffACatN", "ffPers", "ffMotRH", "ffPrjI", "ffASt", "ffAMag"].forEach(function (id) { $(id).onchange = maj; });
+    $("ffASu").onchange = function () { this.setAttribute("data-t", "1"); maj(); };
     $("ffPayS").onchange = function () { payManuel = true; maj(); };
     ["ffMt", "ffTaux", "ffFour", "ffProj"].forEach(function (id) { $(id).oninput = maj; });
     maj();
@@ -2252,7 +2261,8 @@
         carac: { y: v("ffAY"), x: v("ffAX"), kg: v("ffAKg"), unites: v("ffAU"), metres: v("ffAM") }, quantite: nb(v("ffAQ")), expediteur: v("ffAExp"), typeFrais: v("ffATF"),
         articles: Array.prototype.filter.call(document.querySelectorAll(".ffAO"), function (c) { return c.checked; }).map(function (c) { return c.value; }),
         magasin: on("ffAMagB") ? v("ffAMag") : (on("ffAUdB") ? v("ffAMag") || "" : ""),
-        usage: on("ffAUdB") ? { type: v("ffAUt"), ref: on("ffAUrB") ? v("ffAUr").trim() : "" } : null };
+        usage: on("ffAUdB") ? { type: v("ffAUt"), ref: on("ffAUrB") ? v("ffAUr").trim() : "" } : null,
+        suivi: on("ffASuB") ? v("ffASu") === "Oui" : undefined, stockDirect: on("ffAStB") ? v("ffASt") : undefined };
       var A = s.achat;
       var err = t === "Paiement RH" && !s.personnel ? "personnel" : t === "Paiement RH" && !s.motifRH ? "motif RH" : on("ffModeB") && !s.mode ? "mode de paiement" :
         !s.compte && t !== "Facture d'achat" ? "compte" : on("ffCatB") && !s.categorie && t !== "Facture d'achat" ? "catégorie" : on("ffRecuB") && !(s.recu > 0) ? "montant reçu" : on("ffEqB") && !(s.recu > 0) ? "équivalent dans la devise du salaire" : on("ffMoisB") && !s.moisEffet ? "mois du salaire" :
@@ -3348,10 +3358,30 @@
       "<tr><td>Dû</td><td class='v'><b>" + gnf(fa - en) + "</b></td></tr></table>" +
       "<label>Régime des factures</label><select id='clReg'" + (K.ecriture ? "" : " disabled") + ">" + K.regimes.map(function (r) { return "<option" + (r === cl.regime ? " selected" : "") + ">" + r + "</option>"; }).join("") + "</select>" +
       "<div class='info'>" + INFO_REG + "</div></div>" +
+      (K.ecriture ? "<div class='carte'><h3>✏️ Modifier le client</h3><div class='ligne'><div style='flex:2'><label>Nom</label><input id='clNom' value='" + esc(cl.nom) + "'></div>" +
+        "<div><label>Code (ID)</label><input id='clCode' value='" + esc(cl.code) + "' style='text-transform:uppercase'" + (Ct.length || F.length ? " disabled" : "") + "></div></div>" +
+        "<div class='info'>" + (Ct.length || F.length ? "🔒 Code verrouillé : il figure déjà dans les ID des contrats / factures." : "Le code forme les ID des futurs contrats (2 à 12 lettres ou chiffres).") +
+        " Le nouveau nom est reporté sur les contrats, factures et lignes de Base ; les PDF déjà émis gardent l'ancien nom.</div>" +
+        "<button class='bouton' id='clMod'>💾 Enregistrer</button>" +
+        (Ct.length || F.length ? "" : "<button class='bouton second' id='clSup'>🗑️ Supprimer ce client</button>") + "</div>" : "") +
       "<div class='carte'><h3>Contrats</h3>" + Ct.map(function (c) { return "<div class='info' data-ct='" + esc(c.id) + "' style='cursor:pointer'><b>" + esc(c.designation) + "</b> · " + esc(c.id) + " · " + esc(c.statut) + "</div>"; }).join("") + "</div>" +
       F.map(htmlFacture).join("");
     $("vueListe").innerHTML = h; montrer("vueListe");
     $("clReg").onchange = function () { var v = this.value; if (confirm(cl.nom + " : régime « " + v + " » pour les prochaines factures ?")) envoyerCom("client", { nom: cl.nom, regime: v }, "Régime " + cl.nom, function () { ficheClientCom(nom); }); };
+    if ($("clMod")) $("clMod").onclick = function () {
+      var n = $("clNom").value.replace(/\s+/g, " ").trim(), c = $("clCode").value.replace(/\s+/g, "").toUpperCase();
+      if (!n) { alert("⛔ Le nom est vide."); return; }
+      if (n === cl.nom && c === cl.code) { alert("Aucun changement."); return; }
+      if (!$("clCode").disabled && !/^[A-Z0-9]{2,12}$/.test(c)) { alert("⛔ Code : 2 à 12 lettres ou chiffres, sans espace."); return; }
+      if (K.clients.some(function (x) { return x.nom !== cl.nom && x.nom.toLowerCase() === n.toLowerCase(); })) { alert("⛔ Un client « " + n + " » existe déjà."); return; }
+      var d = { nom: cl.nom, nouveauNom: n }; if (!$("clCode").disabled) d.nouveauCode = c;
+      if (!confirm("Modifier le client ?\n" + (n !== cl.nom ? "Nom : " + cl.nom + " → " + n + "\n" : "") + (d.nouveauCode && c !== cl.code ? "Code : " + cl.code + " → " + c : ""))) return;
+      envoyerCom("client", d, "Client " + n, function (r) { ficheClientCom(r && r.ok && r.nom ? r.nom : nom); });
+    };
+    if ($("clSup")) $("clSup").onclick = function () {
+      if (!confirm("Supprimer définitivement le client « " + cl.nom + " » ?\n(possible seulement s'il n'a ni contrat, ni facture, ni ligne dans Base)")) return;
+      envoyerCom("client", { nom: cl.nom, supprimer: true }, "Client " + cl.nom, function (r) { if (r && r.ok) afficherCom(); else ficheClientCom(nom); });
+    };
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-ct]"), function (el) { el.onclick = function () { ficheContratCom(el.getAttribute("data-ct")); }; });
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-fa]"), function (el) { el.onclick = function () { ficheFactureCom(el.getAttribute("data-fa")); }; });
   }
