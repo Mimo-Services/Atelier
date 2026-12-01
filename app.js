@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-01 OP";
+  var VERSION_APP = "2026-12-01 OQ";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3288,18 +3288,32 @@
     } else {
       var B = K.bdcs.filter(function (b) { return !/livré$/i.test(b.statut || "") || (b.lignes || []).length; }).sort(function (a, b) { return b.date - a.date; });
       C.innerHTML = B.map(htmlBdcCom).join("") || "<p class='info' style='padding:0 4px'>Aucun BDC.</p>";
+      lierBdcCom(null);
     }
   }
   function lotsBdc(id) { return ((S.donnees && S.donnees.lots) || []).filter(function (l) { return String(l.bdc).toUpperCase().indexOf(String(id).toUpperCase()) >= 0; }); }
   function htmlBdcCom(b) {
     var lots = lotsBdc(b.id), L = b.lignes || [];
     var tq = 0, tl = 0, tf = 0; L.forEach(function (l) { tq += l.qte || 0; tl += l.livre || 0; tf += l.facture || 0; });
-    return "<div class='carte'><div class='ligne' style='justify-content:space-between'><b>🛒 " + esc(b.id) + "</b><b style='flex:0;white-space:nowrap'>" + gnf(b.montant) + " " + esc(b.devise || "GNF") + "</b></div>" +
+    var dirB = !!(S.com && S.com.direction);
+    return "<div class='carte'" + (b.avance ? " style='border-color:#ffb74d'" : "") + "><div class='ligne' style='justify-content:space-between'><b>🛒 " + esc(b.id) + "</b><b style='flex:0;white-space:nowrap'>" + (b.avance ? "<span class='info' style='margin:0'>hors contrat</span>" : gnf(b.montant) + " " + esc(b.devise || "GNF")) + "</b></div>" +
       "<div class='info'>" + esc(b.client) + " · " + esc(b.projet) + " · <b>" + esc(b.statut || "—") + "</b>" + (lots.length ? " · 🏭 " + lots.length + " lot(s) en atelier" : "") + "</div>" +
+      (b.avance ? "<div class='info' style='color:#ffb74d;margin:2px 0'>🏭 Avance de production sur le prochain BDC : non comptée dans le commandé du contrat.</div>" : "") +
+      (dirB ? "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin:4px 0'>" + (b.avance ? "<button class='bouton' data-bdcok='" + esc(b.id) + "' style='width:auto;margin:0;padding:4px 10px'>✅ Confirmer le BDC (montant réel)</button><button class='bouton second' data-bdcav='" + esc(b.id) + "' data-v='0' style='width:auto;margin:0;padding:4px 10px'>Annuler l'avance</button>"
+        : "<button class='bouton second' data-bdcav='" + esc(b.id) + "' data-v='1' style='width:auto;margin:0;padding:4px 10px'>🏭 Avance de production</button>") + "</div>" : "") +
       (L.length ? "<details><summary class='info'>" + L.length + " article(s) · livré " + gnf(tl) + " / " + gnf(tq) + " · facturé " + gnf(tf) + " (DuoCore)</summary><table>" +
         "<tr><td><b>Article</b></td><td class='v'><b>Cmd</b></td><td class='v'><b>Livré</b></td><td class='v'><b>Fact.</b></td></tr>" +
         L.map(function (l) { return "<tr><td>" + esc(l.abr || l.designation) + "</td><td class='v'>" + gnf(l.qte) + "</td><td class='v'>" + gnf(l.livre || 0) + "</td><td class='v'>" + gnf(l.facture || 0) + "</td></tr>"; }).join("") + "</table></details>" : "<div class='info'>Articles : à saisir dans 🗂️ Planification.</div>") +
       (lots.length ? "<details><summary class='info'>Avancement des lots</summary>" + lots.slice(0, 40).map(function (l) { return "<div class='info'>" + esc(l.cle) + " · " + esc(l.designation) + (l.resume ? " — " + esc(String(l.resume).replace(/<[^>]+>/g, " ").slice(0, 90)) : "") + "</div>"; }).join("") + "</details>" : "") + "</div>";
+  }
+  function lierBdcCom(retour) {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-bdcav]"), function (b) { b.onclick = function () { var id = b.getAttribute("data-bdcav"), v = b.getAttribute("data-v") === "1";
+      if (!confirm(v ? id + " : avance de production sur le prochain BDC ?\nIl reste en Planification et en atelier, mais ne compte plus dans le commandé du contrat ni dans le contrôle « Montant BDC »." : id + " : le compter de nouveau dans le contrat ?")) return;
+      envoyerCom("bdcAvance", { bdc: id, avance: v }, "BDC " + id, retour); }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-bdcok]"), function (b) { b.onclick = function () { var id = b.getAttribute("data-bdcok");
+      var m = prompt(id + " : montant NET À PAYER du BDC réel (GNF) ?", ""); if (m === null) return; var mt = nbCom(m); if (!(mt > 0)) { alert("⛔ Montant invalide."); return; }
+      if (!confirm(id + " devient le BDC réel : " + gnf(mt) + " GNF.\nIl comptera dans le contrat ; lots et production conservés.")) return;
+      envoyerCom("bdcConfirmer", { bdc: id, montant: mt }, "BDC " + id, retour); }; });
   }
   function ficheContratCom(id) {
     var K = S.com, c = K.contrats.filter(function (x) { return x.id === id; })[0];
@@ -3323,6 +3337,7 @@
     $("vueListe").innerHTML = h; montrer("vueListe");
     if ($("ctBL")) { $("ctBL").onclick = function () { formulaireDocCom("bl", c.id); }; $("ctFa").onclick = function () { formulaireDocCom("facture", c.id); }; }
     if ($("ctBdc")) $("ctBdc").onclick = function () { formulaireBdcCom(c.id); };
+    lierBdcCom(function () { ficheContratCom(id); });
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-fa]"), function (el) { el.onclick = function () { ficheFactureCom(el.getAttribute("data-fa")); }; });
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-pdf]"), function (el) { el.onclick = function () { ouvrirPdfCom(el.getAttribute("data-pdf")); }; });
   }
