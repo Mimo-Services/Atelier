@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-11-30 OL";
+  var VERSION_APP = "2026-12-01 OP";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5774,7 +5774,8 @@
           })() : "") + "</div>"; }).join("") + "</div>";
       var ABv = R.absents.filter(function (x) { return !x.apres; }), ABa = R.absents.filter(function (x) { return x.apres; });
       function lgAbs(x) { return "<div style='border-top:1px solid var(--bord);padding:4px 0;display:flex;gap:6px'><span class='info' style='margin:0'>" + jourFr(x.date) + "</span><span style='flex:1'>" + esc(x.lib) + "</span><b>" + gnf(x.montant) + "</b></div>"; }
-      if (ABv.length) h += "<div class='carte pleine'><h3>❓ Dans Base, absentes du relevé (" + ABv.length + ")</h3><div class='info'>Opération pas encore passée en banque, mauvais compte ou montant différent : à vérifier.</div>" + ABv.map(lgAbs).join("") + "</div>";
+      if (ABv.length) h += "<div class='carte pleine'><h3>❓ Dans Base, absentes du relevé (" + ABv.length + ")</h3><div class='info'>Opération pas encore passée en banque, mauvais compte ou montant différent : à vérifier. Payée avant le début de Base mais saisie après (achat à valoriser) : 📅.</div>" +
+        ABv.map(function (x, i) { return lgAbs(x) + "<button class='bouton second' data-abav='" + i + "' style='width:auto;padding:3px 10px;margin:2px 0 6px'>📅 Payée avant le début de Base</button>"; }).join("") + "</div>";
       if (ABa.length) h += "<details class='carte pleine'><summary><b>🕒 Saisies dans Base après la fin du relevé (" + ABa.length + ")</b></summary><div class='info'>Datées après le " + esc(R.au.split("-").reverse().join("/")) + " : normales si l'opération n'est pas encore passée en banque ; sinon associez-les à leur ligne du relevé (🔗).</div>" + ABa.map(lgAbs).join("") + "</details>";
       if (R.pointees.length) h += "<details class='carte pleine'><summary><b>✅ Lignes pointées (" + R.pointees.length + ")</b></summary>" + R.pointees.map(function (x) { return "<div style='border-top:1px solid var(--bord);padding:3px 0;font-size:13px'>" + esc(x.d) + " · " + esc(x.lib) + " · <b>" + gnf(x.montant) + "</b><div class='info' style='margin:0'>↔ " + esc(x.base) + "</div></div>"; }).join("") + "</details>";
     }
@@ -5880,6 +5881,11 @@
         txV = parseFloat(String(tq).replace(/[\s\u00a0\u202f]/g, "").replace(",", ".")); if (!(txV > 0)) { alert("⛔ Taux invalide."); b.disabled = false; b.textContent = "✔ Corriger dans Base"; return; }
         try { localStorage.setItem("tauxDevise_" + R.devise, String(txV)); } catch (eTx2) {} }
       api({ api: "audit", op: "virIntCorriger", compte: R.compte, groupe: g, taux: txV }, 180000).then(function (r) { alert("✅ " + r.titre + "\n" + r.message); AUD.garderPos = true; setTimeout(function () { $("abGo").click(); }, 3000); }, function (e) { alert("⛔ " + e.message); b.disabled = false; b.textContent = "✔ Corriger dans Base"; }); }; });
+    if (R) Array.prototype.forEach.call(document.querySelectorAll("[data-abav]"), function (b) { b.onclick = function () {
+      var x = R.absents.filter(function (z) { return !z.apres; })[+b.getAttribute("data-abav")]; if (!x) return;
+      if (!confirm("« " + x.lib + " » (" + gnf(x.montant) + ") a été payée AVANT le début de Base ?\nElle sera comptée dans le solde de départ et ne sera plus signalée. Sa date et son n° d'achat ne changent pas (valorisation du stock conservée).")) return;
+      b.disabled = true; b.textContent = "⏳…";
+      api({ api: "audit", op: "avantBase", compte: R.compte, baseDate: x.date, baseMontant: x.montant }, 120000).then(function (r) { alert("✅ " + r.titre + "\n" + r.message); AUD.garderPos = true; setTimeout(function () { $("abGo").click(); }, 2000); }, function (e) { alert("⛔ " + e.message); b.disabled = false; b.textContent = "📅 Payée avant le début de Base"; }); }; });
     if (R) Array.prototype.forEach.call(document.querySelectorAll("[data-abvn]"), function (b) { b.onclick = function () { var g = R.virInt[+b.getAttribute("data-abvn")];
       var ouvrir = function () { var cF = ((S.fin && S.fin.comptes) || []).concat((S.treso && S.treso.comptes) || []).filter(function (c) { return String(c.nom).toUpperCase() === String(R.compte).toUpperCase() && c.societe; })[0];
         formulaireFin({ type: "Mouvement de trésorerie", op: "Virement", societe: cF ? cF.societe : "", compte: R.compte, devise: (cF && cF.devise) || "GNF", montant: g.total,
