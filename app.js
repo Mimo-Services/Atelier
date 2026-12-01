@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-01 OR";
+  var VERSION_APP = "2026-12-01 OV";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3192,12 +3192,17 @@
     });
   }
   // PDF d'un BL / d'une facture : gardé sur l'appareil après le 1er téléchargement.
+  function pdfSigne(id) {   // le PDF gardé sur l'appareil change une fois le document signé
+    var K = S.com || {}, L = [].concat(K.factures || [], K.bls || [], K.devis || []);
+    return L.some(function (x) { return x.id === id && x.signePar; }) ? "|s" : "";
+  }
   function pdfCom(id) {
-    return lire("pdfc:" + id).then(function (c) {
+    var cle = "pdfc:" + id + pdfSigne(id);
+    return lire(cle).then(function (c) {
       if (c) return c;
       return api({ api: "comPdf", id: id }, 120000).then(function (r) {
         var o = { nom: r.nom, blob: base64Blob(r.pdf) };
-        return ecrire("pdfc:" + id, o).then(function () { return o; });
+        return ecrire(cle, o).then(function () { return o; });
       });
     });
   }
@@ -3236,12 +3241,13 @@
         "<div class='ligne'><button class='bouton second' id='cmEnc'>💵 Encaissement</button><button class='bouton second' id='cmCt'>📄 Contrat</button><button class='bouton second' id='cmBdc'>🛒 BDC</button></div>" : "") +
       "<div class='onglets' style='margin-top:10px'>" + [["contrats", "Contrats"], ["devis", "Devis"], ["factures", "Factures" + (nR ? " (⏰ " + nR + ")" : "")], ["clients", "Clients"], ["production", "BDC & production"]]
         .map(function (o) { return "<button data-o='" + o[0] + "' class='" + (COMV.onglet === o[0] ? "actif" : "") + "' style='border-radius:10px;border-bottom:1px solid var(--bord)'>" + o[1] + "</button>"; }).join("") + "</div></div>" +
-      (envoi ? "<div class='carte att'>⏳ " + envoi + " opération(s) commerciale(s) en attente d'envoi.</div>" : "") + "<div id='cmCorps'></div>";
+      (envoi ? "<div class='carte att'>⏳ " + envoi + " opération(s) commerciale(s) en attente d'envoi.</div>" : "") + htmlASigner() + "<div id='cmCorps'></div>";
     $("vueListe").innerHTML = h; montrer("vueListe");
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-o]"), function (b) { b.onclick = function () { COMV.onglet = b.getAttribute("data-o"); afficherCom(); }; });
     if ($("cmDv")) $("cmDv").onclick = formulaireDevisCom;
     if ($("cmBL")) { $("cmBL").onclick = function () { formulaireDocCom("bl"); }; $("cmFa").onclick = function () { formulaireDocCom("facture"); };
       $("cmEnc").onclick = function () { formulaireEncCom(""); }; $("cmCt").onclick = formulaireContratCom; $("cmBdc").onclick = function () { formulaireBdcCom(""); }; }
+    brancherASigner(function () { afficherCom(); });
     var C = $("cmCorps");
     if (COMV.onglet === "contrats") {
       C.innerHTML = "<div class='carte'><input id='cmQ' placeholder='Rechercher (client, projet, n°)'><label style='font-weight:400'><input type='checkbox' id='cmClos' style='width:auto'> afficher les contrats clos</label></div><div id='cmL'></div>";
@@ -3350,13 +3356,34 @@
     if (!isNaN(dt)) { var e = L.filter(function (x) { return x.date === dt; })[0]; if (e) return e; }
     return L.filter(function (x) { return !x.paye; }).sort(function (a, b) { return b.date - a.date; })[0] || L[0];
   }
+  /* ✍️ Documents à signer (cachet + signature) : DG et WALID signent ; les autres voient l'attente. */
+  function htmlASigner() {
+    var K = S.com, L = (K && K.aSigner) || [];
+    if (!L.length) return "";
+    if (!K.signataire) return "<div class='carte'><div class='info'>✍️ " + L.length + " document(s) en attente de signature (DG / WALID).</div></div>";
+    var ic = { Facture: "🧾", BL: "📦", Devis: "📝" };
+    return "<div class='carte' style='border-left:4px solid #f9a825'><h3>✍️ À signer (" + L.length + ")</h3>" + L.map(function (x) {
+      return "<div class='ligne' style='justify-content:space-between;align-items:center;border-top:1px solid var(--bord);padding:6px 0'><div style='flex:1'><b>" + (ic[x.type] || "📄") + " " + esc(x.id) + "</b><div class='info'>" + esc(x.client) + " · " + jourLib(x.date) +
+        (x.type !== "BL" ? " · " + gnf(x.net) + " " + esc(x.devise) : "") + " · par " + esc(x.par) + "</div></div>" +
+        "<button class='bouton second' data-sgv='" + esc(x.id) + "' style='flex:0 0 auto;width:auto;padding:6px 10px'>📄</button><button class='bouton' data-sg='" + esc(x.id) + "' style='flex:0 0 auto;width:auto;padding:6px 10px'>✍️ Signer</button></div>"; }).join("") + "</div>";
+  }
+  function signerCom(id, retour) {
+    if (!confirm("✍️ Ajouter le cachet et la signature sur " + id + " ?\nLe PDF sera régénéré, signé.")) return;
+    envoyerCom("signer", { id: id }, "Signature " + id, function () { (S.com.aSigner || []).forEach(function (x, i, a) { if (x.id === id) a.splice(i, 1); }); if (retour) retour(); });
+  }
+  function brancherASigner(retour) {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-sg]"), function (b) { b.onclick = function () { signerCom(b.getAttribute("data-sg"), retour); }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-sgv]"), function (b) { b.onclick = function () { ouvrirPdfCom(b.getAttribute("data-sgv")); }; });
+  }
   function ficheFactureCom(id) {
     var K = S.com, f = factureCom(id);
     if (!f) { afficherCom(); return; }
     $("titre").textContent = f.id;
     var R = K.relances.filter(function (r) { return r.facture === f.id; }).sort(function (a, b) { return b.date - a.date; });
     var h = htmlFacture(f).replace("cursor:pointer", "") + "<div class='carte'><table><tr><td>Contrat</td><td class='v'>" + esc(f.contrat) + "</td></tr><tr><td>Compte</td><td class='v'>" + esc(f.benef) + "</td></tr>" +
-      (f.bdc ? "<tr><td>BDC</td><td class='v'>" + esc(f.bdc) + "</td></tr>" : "") + "<tr><td>Saisie</td><td class='v'>" + esc(f.editeur) + "</td></tr></table>" +
+      (f.bdc ? "<tr><td>BDC</td><td class='v'>" + esc(f.bdc) + "</td></tr>" : "") + "<tr><td>Saisie</td><td class='v'>" + esc(f.editeur) + "</td></tr>" +
+      (f.duocore ? "<tr><td>Signature</td><td class='v'>" + (f.signePar ? "✍️ " + esc(f.signePar) + " · " + jourLib(f.signeLe) : "⏳ à signer") + "</td></tr>" : "") + "</table>" +
+      (f.duocore && !f.signePar && K.signataire ? "<button class='bouton' id='faSg'>✍️ Signer (cachet + signature)</button>" : "") +
       (f.pdf ? "<div class='ligne'><button class='bouton second' id='faPdf'>📄 Ouvrir le PDF</button><button class='bouton second' id='faPart'>📤 Partager</button></div>" : "<div class='info'>Facture saisie avant DuoCore : pas de PDF.</div>") +
       (K.ecriture && !f.paye ? "<button class='bouton' id='faEnc' style='background:var(--vert)'>💵 Encaissée</button><button class='bouton second' id='faRel'>📞 Noter une relance</button>" : "") +
       (!f.paye ? "<div style='margin-top:10px'><label>📅 Échéance de paiement" + (f.echeanceLib ? " (actuelle : " + esc(f.echeanceLib) + ")" : f.echeance ? " (actuelle : délai habituel)" : "") + "</label><div class='ligne'><select id='faEd'>" +
@@ -3366,6 +3393,7 @@
       "<button class='bouton second' id='faCt'>Contrat " + esc(f.contrat) + "</button>";
     $("vueListe").innerHTML = h; montrer("vueListe");
     if ($("faPdf")) { $("faPdf").onclick = function () { ouvrirPdfCom(f.id); }; $("faPart").onclick = function () { ouvrirPdfCom(f.id, true); }; }
+    if ($("faSg")) $("faSg").onclick = function () { signerCom(f.id, function () { rafraichirCom().then(function () { ficheFactureCom(cleFac(f)); }).catch(function () {}); }); };
     if ($("faEnc")) { $("faEnc").onclick = function () { formulaireEncCom(cleFac(f)); }; $("faRel").onclick = function () { formulaireRelanceCom(f); }; }
     $("faCt").onclick = function () { ficheContratCom(f.contrat); };
     if ($("faEd")) {
@@ -3498,7 +3526,8 @@
       "<div><label>Devise</label><select id='dcDev'><option>GNF</option><option>EURO</option><option>USD</option><option>TND</option></select></div></div>" +
       "<div class='info'>Le compte fixe la société (AB ou M2S). N° : N°/CODE CLIENT/CODE PRODUIT/ANNÉE.</div></div>" +
       "<div id='dcBB'><label>Bon de commande</label><select id='dcB'></select></div><div class='info' id='dcI'></div><div id='apDoc'></div>" +
-      (fact ? "<label>Régime de la facture</label><select id='dcRg'>" + optsCom(K.regimes || ["Administration", "Privé", "Exonéré"], "Administration") + "</select><div class='info' id='dcRgI'></div>" : "") +
+      (fact ? "<label>Régime de la facture</label><select id='dcRg'>" + optsCom(K.regimes || ["Administration", "Privé", "Exonéré"], "Administration") + "</select><div class='info' id='dcRgI'></div>" +
+        "<label style='display:flex;gap:8px;align-items:center;font-weight:normal'><input type='checkbox' id='dcCpt' style='width:auto;flex:0 0 auto'> 🏦 Afficher le compte bancaire sur la facture <small class='info'>(raison sociale, banque, n° de compte, IBAN, devise)</small></label>" : "") +
       "<div id='dcL'></div><button class='bouton second' id='dcAj'>➕ Ligne libre</button>" +
       "<div class='ligne'><div><label>Date</label><input id='dcD' type='date' value='" + dateISO(Date.now()) + "'></div>" + (fact ? "<div><label>Échéance de paiement</label><select id='dcEd'>" + ["Délai habituel", "Aucune", "15 jours", "1 mois", "2 mois", "3 mois", "6 mois", "Date"].map(function (x) { return "<option>" + x + "</option>"; }).join("") + "</select></div><div id='dcEB' style='display:none'><label>Date d'échéance</label><input id='dcE' type='date'></div>" : "") + "</div>" +
       "<label>" + (fact ? "Référence (BL, bon d'engagement… facultatif)" : "Livré à (lieu, réceptionnaire)") + "</label><input id='dcR'>" +
@@ -3564,10 +3593,13 @@
     $("dcC").onchange = function () { majSC(); var c = contrat(); if ($("dcRg") && c) $("dcRg").value = c.regime || "Administration"; majRg(); majContrat(); if (c && c.direct && !lignes.length) { lignes.push({ designation: "", qte: 0, pu: 0 }); dessinerLignes(); } }; $("dcB").onchange = chargerBdc;
     ["dcCl", "dcNReg"].forEach(function (id) { $(id).onchange = function () { majSC(); var c = contrat(); if ($("dcRg") && c) $("dcRg").value = c.regime || "Administration"; majRg(); majContrat(); if (!lignes.length) { lignes.push({ designation: "", qte: 0, pu: 0 }); dessinerLignes(); } }; });
     ["dcPr", "dcBen", "dcDev"].forEach(function (id) { $(id).onchange = function () { majSC(); totaux(); if (id === "dcBen" && fact && $("dcE")) { var d0 = new Date($("dcD").value + "T00:00:00").getTime() || Date.now(); $("dcE").value = dateISO(d0 + soc().delai * 86400000); } }; });
-    function majRg() { if (!$("dcRg")) return; var c = contrat(); $("dcRgI").textContent = c && $("dcRg").value !== c.regime ? "⚠️ Différent du régime du client (" + c.regime + ") : pour cette facture seulement." : ""; totaux(); }
+    var cptTouche = false;   // compte bancaire : coché d'office pour l'Administration, tant que l'utilisateur n'a pas choisi
+    function majRg() { if (!$("dcRg")) return; var c = contrat(); $("dcRgI").textContent = c && $("dcRg").value !== c.regime ? "⚠️ Différent du régime du client (" + c.regime + ") : pour cette facture seulement." : ""; if ($("dcCpt") && !cptTouche) $("dcCpt").checked = $("dcRg").value === "Administration"; totaux(); }
     if ($("dcRg")) $("dcRg").onchange = majRg;
+    if ($("dcCpt")) $("dcCpt").onchange = function () { cptTouche = true; };
     $("dcAj").onclick = function () { lignes.push({ designation: "", qte: 0, pu: 0 }); dessinerLignes(); };
     if ($("dcRg") && contrat()) $("dcRg").value = contrat().regime || "Administration";
+    if ($("dcCpt")) $("dcCpt").checked = regDoc() === "Administration";
     majContrat();
     $("dcEnv").onclick = function () {
       var c = contrat(), L = lignes.filter(function (l) { return String(l.designation).trim() && l.qte > 0; });
@@ -3586,7 +3618,7 @@
       var net = calcRegime(L, regDoc(), soc()).net;
       if (!confirm((fact ? "Émettre la facture" : "Émettre le BL") + " · " + c.client + " · " + L.length + " ligne(s)" + (net ? " · net à payer " + gnf(net) + " " + c.devise + (fact ? " (" + regDoc() + ")" : "") : "") + " ?\nLe n° est attribué par le serveur (réseau nécessaire pour le PDF).")) return;
       var d = { contrat: c.id, bdc: $("dcB").value, lignes: L.map(function (l) { return { designation: String(l.designation).trim(), abr: l.abr || "", qte: l.qte, pu: l.pu || 0 }; }),
-        date: $("dcD").value, echeance: fact && $("dcEd").value === "Date" ? $("dcE").value : "", duree: fact && $("dcEd").value !== "Délai habituel" ? $("dcEd").value : "", reference: $("dcR").value.trim(), devise: c.devise || "GNF", regime: fact ? regDoc() : "" };
+        date: $("dcD").value, echeance: fact && $("dcEd").value === "Date" ? $("dcE").value : "", duree: fact && $("dcEd").value !== "Délai habituel" ? $("dcEd").value : "", reference: $("dcR").value.trim(), devise: c.devise || "GNF", regime: fact ? regDoc() : "", afficherCompte: !!(fact && $("dcCpt") && $("dcCpt").checked) };
       if (c.direct) {
         d.direct = true; d.contrat = ""; d.bdc = ""; d.benef = c.benef;
         d.nouveauClient = $("dcCl").value === "+"; d.client = d.nouveauClient ? "" : c.client; d.nomClient = d.nouveauClient ? c.client : ""; d.codeClient = $("dcNCc").value.replace(/\s+/g, "").toUpperCase(); if (d.nouveauClient) d.regime = fact ? regDoc() : $("dcNReg").value;
