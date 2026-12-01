@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-01 OQ";
+  var VERSION_APP = "2026-12-01 OR";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3326,7 +3326,8 @@
     var h = "<div class='carte'><h3>" + esc(c.designation) + "</h3><table>" + tr("Contrat", esc(c.id) + (c.immat ? " · " + esc(c.immat) : "")) + tr("Client", esc(c.client) + " · " + esc(c.regime)) +
       tr("Société / compte", esc(c.entreprise) + " · " + esc(c.benef)) + tr("Type", esc(c.type) + " · " + esc(c.statut)) +
       tr("Commandé", "<b>" + gnf(c.commande) + " " + esc(c.devise) + "</b>") + tr("Livré", gnf(c.livre) + " · reste " + gnf(c.commande - c.livre)) +
-      tr("Facturé", gnf(c.facture)) + tr("Encaissé", gnf(c.recouvre)) + tr("Dû", "<b>" + gnf(c.facture - c.recouvre) + "</b>") + "</table>" +
+      tr("Facturé", gnf(c.facture)) + tr("Encaissé", gnf(c.recouvre)) + tr("Dû (recouvrement en cours)", "<b>" + gnf(c.facture - c.recouvre) + "</b>") +
+      tr("Reste à facturer", gnf(c.commande - c.facture)) + tr("Reste non payé", "<b>" + gnf(c.commande - c.recouvre) + "</b>") + "</table>" +
       (S.com.ecriture && !/clos/i.test(c.statut) ? "<div class='ligne'><button class='bouton' id='ctBL'>📦 BL</button><button class='bouton' id='ctFa'>🧾 Facture</button>" + (/avec bdc/i.test(c.type) ? "<button class='bouton second' id='ctBdc'>🛒 BDC</button>" : "") + "</div>" : "") + "</div>" +
       BD.map(htmlBdcCom).join("") +
       "<div class='carte'><h3>🧾 Factures</h3></div>" + (F.map(htmlFacture).join("") || "<p class='info' style='padding:0 4px'>Aucune.</p>") +
