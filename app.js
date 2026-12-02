@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-02 OZ";
+  var VERSION_APP = "2026-12-02 PA";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1664,7 +1664,7 @@
       // Salaire automatique : mode, compte payeur et, si sa devise diffère de celle du salaire, montant payé et taux.
       var verserOk = auto && d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)";
       A.innerHTML = (verserOk ? "<div class='carte'><button class='bouton' id='fnVerser'>💰 Verser le salaire</button><div class='info'>Ouvre le formulaire de paiement RH pré-rempli (personnel, salaire, mois, montant " + esc(d.devise) + ", objet, compte payeur habituel) : il reste le montant réellement retiré, le taux en GNF et le justificatif. " + esc(d.no) + " est alors clôturée.</div></div>" : "") +
-        "<div class='carte'><h3>Paiement effectué</h3>" +
+        "<div class='carte'" + (verserOk ? " style='display:none'" : "") + "><h3>Paiement effectué</h3>" +
         (auto ? "<div class='ligne'><div><label>Mode</label><select id='fnPm'><option" + (d.beneficiaire ? "" : " selected") + ">Espèces</option><option" + (d.beneficiaire ? " selected" : "") + ">Virement</option></select></div>" +
           "<div style='flex:2'><label>Compte payeur</label><select id='fnPc'></select></div></div>" +
           "<div id='fnPmB'><label id='fnPmL'>Montant payé</label><input id='fnPmt' inputmode='decimal'></div><div id='fnPtB'><label>Taux (1 unité = … GNF)</label><input id='fnPt' inputmode='decimal'></div>" +
@@ -1715,6 +1715,8 @@
     }
     // ✏️ Direction : avant validation WALID / DG modifient ; après validation le DG modifie, Walid demande une correction au DG.
     var avantV = ["En attente Walid", "En attente DG", "À corriger"].indexOf(d.statut) >= 0, apresV = ["À exécuter", "Validée"].indexOf(d.statut) >= 0 && !(d.solde && (d.solde.regle > 0 || d.solde.engage > 0));
+    var salAutoAExec = d.statut === "À exécuter" && d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)" && d.demandeur === F.auto;   // 💰 seul « Verser le salaire » est proposé
+    if (salAutoAExec) {} else
     if (d.type !== "Opération constatée" && ((avantV && role) || (apresV && role === "DG"))) {
       A.insertAdjacentHTML("beforeend", "<div class='carte'><button class='bouton second' id='fnDirMod'>✏️ Modifier (" + esc(role) + ")</button><div class='info'>" + (avantV ? "Avant validation : Walid ou le DG corrigent directement." : "Après validation : seul le DG modifie.") + "</div></div>");
       $("fnDirMod").onclick = function () { formulaireDirection(d); };
