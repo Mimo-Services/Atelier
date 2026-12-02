@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-02 OW";
+  var VERSION_APP = "2026-12-02 OX";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1662,7 +1662,9 @@
     } else if (d.statut === "À exécuter" && (d.demandeur === moi || role || (d.demandeur === F.auto && (F.comptable || F.rh)))) {
       var auto = d.demandeur === F.auto;
       // Salaire automatique : mode, compte payeur et, si sa devise diffère de celle du salaire, montant payé et taux.
-      A.innerHTML = "<div class='carte'><h3>Paiement effectué</h3>" +
+      var verserOk = auto && d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)";
+      A.innerHTML = (verserOk ? "<div class='carte'><button class='bouton' id='fnVerser'>💰 Verser le salaire</button><div class='info'>Ouvre le formulaire de paiement RH pré-rempli (personnel, salaire, mois, montant " + esc(d.devise) + ", objet, compte payeur habituel) : il reste le montant réellement retiré, le taux en GNF et le justificatif. " + esc(d.no) + " est alors clôturée.</div></div>" : "") +
+        "<div class='carte'><h3>Paiement effectué</h3>" +
         (auto ? "<div class='ligne'><div><label>Mode</label><select id='fnPm'><option" + (d.beneficiaire ? "" : " selected") + ">Espèces</option><option" + (d.beneficiaire ? " selected" : "") + ">Virement</option></select></div>" +
           "<div style='flex:2'><label>Compte payeur</label><select id='fnPc'></select></div></div>" +
           "<div id='fnPmB'><label id='fnPmL'>Montant payé</label><input id='fnPmt' inputmode='decimal'></div><div id='fnPtB'><label>Taux (1 unité = … GNF)</label><input id='fnPt' inputmode='decimal'></div>" +
@@ -1683,6 +1685,14 @@
         $("fnPi").textContent = "Net à payer : " + gnf(d.montant) + " " + d.devise + (c && dev !== d.devise ? " — payé en " + dev + " (le net reste l'équivalent pour le Journal RH)" : "");
       }
       if (auto) { $("fnPm").onchange = majP; $("fnPc").onchange = majP; majP(); }
+      if ($("fnVerser")) $("fnVerser").onclick = function () {   // 💰 formulaire de paiement RH pré-rempli → clôture de cette demande
+        var P0 = String(d.personnel || "").trim().toUpperCase();
+        var der = F.demandes.filter(function (z) { return z.type === "Paiement RH" && z.motifRH === "SALAIRE (RH)" && z.statut === "Exécutée" && z.compte && String(z.personnel || "").trim().toUpperCase() === P0; })
+          .sort(function (a, b) { return (b.execute || b.date) - (a.execute || a.date); })[0];
+        var cD = der ? F.comptes.filter(function (c) { return c.nom === der.compte; })[0] : null;
+        formulaireFin({ type: "Paiement RH", personnel: d.personnel, motifRH: "SALAIRE (RH)", dateEffet: d.dateEffet, objet: d.objet, compte: cD ? cD.nom : "", societe: cD && cD.societe ? cD.societe : d.societe, mode: der ? der.mode : (d.beneficiaire ? "Virement" : "Espèces"),
+          devise: cD ? cD.devise : d.devise, recu: d.montant, beneficiaire: d.beneficiaire, categorie: d.categorie || "PAIE RH", verser: d.no, verserVersion: d.version, verserNet: d.montant, verserDev: d.devise });
+      };
       $("fnExe").onclick = function () {
         var f = FICH.fnPr || [], x = { no: d.no, version: d.version, commentaire: $("fnCom").value.trim(), fichiers: f };
         if ($("fnEff")) x.dateEffet = $("fnEff").value;
@@ -1907,7 +1917,7 @@
   function formulaireFin(src) {
     var F = S.fin; src = src || {};
     var A0 = src.achat || {}, AC = F.achat || { categories: [], articles: {}, ouverts: [], typesFrais: [] };
-    $("titre").textContent = src.no ? "Corriger " + src.no : "Nouvelle demande";
+    $("titre").textContent = src.verser ? "Verser le salaire · " + src.verser : src.no ? "Corriger " + src.no : "Nouvelle demande";
     function opts(L, v, vide) { return (vide ? "<option value=''>" + vide + "</option>" : "") + L.map(function (x) { return "<option" + (x === v ? " selected" : "") + ">" + esc(x) + "</option>"; }).join(""); }
     var types = F.types.filter(function (t) { return (t !== "Opération constatée" || F.role || F.comptable) && t !== "Facture d'achat"; });
     types.unshift("Achat fournisseur");   // Achat : avec / sans facture, payé maintenant / plus tard, stock / charge
@@ -1989,7 +1999,7 @@
       "<div id='ffPrjB'><label>Imputé au projet (facultatif)</label><select id='ffPrjI'><option value=''>— aucun —</option>" + (F.projets || []).map(function (q) { return "<option" + (q.nom === src.projet ? " selected" : "") + ">" + esc(q.nom) + "</option>"; }).join("") + "</select><div class='info' id='ffPrjH'></div></div>" +
       "<div id='ffRhB'><div class='ligne'><div><label>Personnel</label><select id='ffPers'>" + opts(F.personnel || [], src.personnel, "— choisir —") + "</select></div>" +
       "<div><label>Motif</label><select id='ffMotRH'>" + opts(F.motifsRH || [], src.motifRH, "— choisir —") + "</select></div></div>" +
-      "<div id='ffMoisB'><label>Mois du salaire</label><input id='ffMois' type='month' value='" + (src.dateEffet ? new Date(src.dateEffet).toISOString().slice(0, 7) : "") + "'></div><div id='apPers'></div></div>" +
+      "<div id='ffMoisB'><label>Mois du salaire</label><input id='ffMois' type='month' value='" + (src.dateEffet ? (function () { var dM = new Date(src.dateEffet); return dM.getFullYear() + "-" + ("0" + (dM.getMonth() + 1)).slice(-2); })() : "") + "'></div><div id='apPers'></div></div>" +
       "<div id='ffFourB'><label>Fournisseur</label><input id='ffFour' list='ffFourL' value='" + esc(fourSrc ? fourRaison(fourSrc) : src.fournisseur || "") + "' placeholder='Nom (nouveau : créé avec un compte général)'>" +
       "<datalist id='ffFourL'>" + raisonsF.map(function (r) { return "<option value='" + esc(r) + "'>"; }).join("") + "</datalist>" +
       "<div id='ffFourCB'><label>Compte du fournisseur</label><select id='ffFourC'></select></div><div id='ffFourI' class='info'></div><div id='apFour'></div>" +
@@ -2227,12 +2237,17 @@
       else if (F.role === "Walid" && t !== "Opération constatée") regle = /DG/.test(regle) ? "Walid d'office, puis DG" : "validée d'office (Walid)";
       if ($("ffXB")) vis("ffXB", t !== "Facture d'achat" && t !== "Opération constatée");
       $("ffRegle").innerHTML = "🔐 Validation : <b>" + regle + "</b> · 📷 " + photo + (t !== "Facture d'achat" && t !== "Opération constatée" && F.role !== "DG" ? ((t === "Mouvement de trésorerie" && (op === "Retrait" || op === "Transfert entre caisses")) || (t === "Règlement fournisseur" && mode === "Chèque" && cat === "Commission") || cat === "Commission" ? " · clôture sans autre pièce (le chèque / justificatif joint suffit)" : " · preuve du paiement à joindre après validation" + (t === "Dépense de caisse" ? " (facultative)" : "")) : "");
-      $("ffEnv").textContent = t === "Opération constatée" ? "📒 Enregistrer" : "📤 Envoyer la demande";
+      $("ffEnv").textContent = src.verser ? "💰 Verser et clôturer " + src.verser : t === "Opération constatée" ? "📒 Enregistrer" : "📤 Envoyer la demande";
     }
     ["ffType", "ffPiece", "ffPay", "ffPayS", "ffDest", "ffRegM", "ffRegS", "ffRegP", "ffAvS", "ffOp", "ffOc", "ffDev", "ffSoc", "ffPc", "ffFourC", "ffMode", "ffFact", "ffCpt", "ffCtp", "ffCat", "ffAN", "ffAUs", "ffAUt", "ffACat", "ffACatN", "ffPers", "ffMotRH", "ffPrjI", "ffASt", "ffAMag"].forEach(function (id) { $(id).onchange = maj; });
     $("ffASu").onchange = function () { this.setAttribute("data-t", "1"); maj(); };
     $("ffPayS").onchange = function () { payManuel = true; maj(); };
     ["ffMt", "ffTaux", "ffFour", "ffProj"].forEach(function (id) { $(id).oninput = maj; });
+    if (src.verser) {   // 💰 versement d'un salaire déjà validé : personnel, motif, mois et équivalent figés
+      ["ffType", "ffPers", "ffMotRH", "ffMois", "ffEq"].forEach(function (id) { if ($(id)) $(id).disabled = true; });
+      $("ffEnv").textContent = "💰 Verser et clôturer " + src.verser;
+      $("ffMsg").textContent = "Net à verser : " + gnf(src.verserNet) + " " + src.verserDev + ". Indiquez le montant réellement retiré (devise du compte), le taux en GNF et le justificatif (photo / PDF).";
+    }
     maj();
     $("ffEnv").onclick = function () {
       var tU = v("ffType"), achat = tU === "Achat fournisseur", avecF = v("ffPiece") === "Avec facture", m = $("ffMsg");
@@ -2289,6 +2304,13 @@
       var nbP = (FICH.ffP || []).length + ((src.pieces || []).length);
       if (/obligatoire/.test($("ffRegle").textContent) && !nbP) { m.textContent = "⛔ Photo obligatoire (voir ci-dessus)."; return; }
       var lib = reglF ? "Règlement " + (s.reglements && s.reglements.length > 1 ? s.reglements.length + " factures" : "facture") + " · " + v("ffFour").trim() : estAvance() ? "Avance · " + v("ffFour").trim() : achat ? "Achat " + (t === "Facture d'achat" ? "à payer" : "payé") + (avecF ? "" : " sans facture") + " · " + (s.fourRaison || s.fournisseur) + (s.fourSociete ? " · pour " + s.fourSociete : "") + (s.fourProjet ? " · " + s.fourProjet : "") : (op || t) + (t === "Paiement RH" ? " · " + s.personnel : "");
+      if (src.verser) {   // clôture de la demande de salaire existante (pas de nouvelle demande)
+        var pfV = (FICH.ffP || []).concat($("ffXB") && on("ffXB") ? FICH.ffX || [] : []);
+        if (!pfV.length) { m.textContent = "⛔ Ajoutez le justificatif du versement (photo ou PDF)."; return; }
+        if (!confirm("Verser le salaire " + s.personnel + " (" + gnf(src.verserNet) + " " + src.verserDev + ") : " + gnf(s.montant) + " " + s.devise + " depuis " + s.compte + (s.devise !== "GNF" ? " au taux " + gnf(s.taux) + " (= " + gnf(Math.round(s.montant * s.taux)) + " GNF)" : "") + ", et clôturer " + src.verser + " ?")) return;
+        envoyerFin("executer", { no: src.verser, version: src.verserVersion, commentaire: s.commentaire, fichiers: pfV, paiement: { mode: s.mode, compte: s.compte, montant: s.montant, taux: s.devise !== "GNF" ? s.taux : 1 } }, "Salaire " + s.personnel + " · " + src.verser, src.verser);
+        return;
+      }
       if (!confirm((t === "Opération constatée" ? "Enregistrer : " : "Envoyer la demande : ") + lib + " · " + gnf(s.montant) + " " + s.devise + " ?")) return;
       envoyerFin(src.no ? "modifier" : "creer", src.no ? { demande: s, version: src.version, fichiers: FICH.ffP } : { demande: s, fichiers: FICH.ffP, preuves: $("ffXB") && on("ffXB") ? FICH.ffX : [] }, (src.no ? "Correction " + src.no : lib) + " · " + gnf(s.montant) + " " + s.devise, src.no);
     };
