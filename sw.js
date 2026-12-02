@@ -1,6 +1,6 @@
 // Service worker : garde l'application sur le téléphone pour qu'elle s'ouvre sans réseau.
 // Changer VERSION à chaque mise à jour des fichiers de l'application.
-var VERSION = "duocore-2026-12-02-OY";
+var VERSION = "duocore-2026-12-02-OZ";
 var FICHIERS = ["./", "index.html", "app.js", "config.js", "manifest.webmanifest",
   "icone-192.png", "icone-512.png", "notif-finances.png", "notif-rh.png", "notif-commercial.png", "notif-missions.png", "notif-stockval.png", "notif-maj.png", "notif-accueil.png", "notif-planif.png", "icone-maskable-512.png", "apple-touch-icon.png", "aide.js", "duocore-192.png", "duocore-512.png", "duocore-maskable-512.png"];
 var JSQR = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";
@@ -14,9 +14,16 @@ self.addEventListener("install", function (e) {
     // cache: "reload" : toujours les fichiers du serveur (pas ceux du cache du navigateur), sinon une mise à jour pourrait garder l'ancien app.js.
     return FICHIERS.reduce(function (p, f) {
       return p.then(function () {
-        return fetch(new Request(f, { cache: "reload" })).then(function (r) {
+        // ?v=VERSION : contourne aussi le cache de GitHub Pages (CDN, jusqu'à 10 min après l'envoi), sinon l'ancien app.js était gardé sous la nouvelle version.
+        return fetch(new Request(f + (f.indexOf("?") < 0 ? "?" : "&") + "v=" + VERSION, { cache: "reload" })).then(function (r) {
           if (!r.ok) throw new Error(f + " : HTTP " + r.status);
-          return c.put(f, r);
+          if (f !== "app.js") return c.put(f, r);
+          // app.js doit être celui de cette version : sinon l'installation échoue et sera retentée (pas de version bancale).
+          return r.clone().text().then(function (t) {
+            var attendu = VERSION.replace(/^duocore-/, "").replace(/-([A-Z]+)$/, " $1");
+            if (t.indexOf('"' + attendu + '"') < 0) throw new Error("app.js pas encore à jour sur le serveur (attendu " + attendu + ")");
+            return c.put(f, r);
+          });
         }).then(function () { fait++; return annoncer({ type: "majProgres", etape: "telechargement", fait: fait, total: total, version: VERSION }); });
       });
     }, Promise.resolve()).then(function () {
