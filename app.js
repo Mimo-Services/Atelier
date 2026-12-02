@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-02 OX";
+  var VERSION_APP = "2026-12-02 OY";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5197,7 +5197,7 @@
     if (!S.agent) return L;
     if (S.fin && droitFin()) S.fin.demandes.filter(finOuverte).forEach(function (d) {
       var h = d.historique || [], der = h[h.length - 1] || {}, corr = ((d.proposition && !d.proposition.etat) || /Correction demandée au DG/.test(der.act || "")) && S.fin.role === "DG";
-      L.push({ rub: "💰", t: d.no + " · " + libelleFin(d), s: statutFin(d) + " · " + gnf(d.montant) + " " + d.devise + " · " + d.demandeur + (corr ? " · 📝 " + (d.proposition && d.proposition.type === "annul" ? "annulation" : "modification") + " demandée : " + (der.c || "") : ""),
+      L.push({ rub: d.type === "Paiement RH" ? "💵" : "💰", t: d.no + " · " + libelleFin(d), s: statutFin(d) + " · " + gnf(d.montant) + " " + d.devise + " · " + d.demandeur + (corr ? " · 📝 " + (d.proposition && d.proposition.type === "annul" ? "annulation" : "modification") + " demandée : " + (der.c || "") : ""),
                moi: finATraiter(d) || corr, q: d.date, et: corr ? "Proposition à décider" : finDoublonsExec(d).length ? "⚠️ Doublon possible avec " + finDoublonsExec(d).map(function (z) { return z.no; }).join(", ") : statutFin(d), ouvrir: function () { afficherFinances(); ouvrirDemandeFin(d.no); },
                sal: d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)" && d.demandeur === S.fin.auto ? { mois: d.dateEffet || d.date, statut: statutFin(d), mt: d.montant, dev: d.devise, nom: d.personnel } : null });
     });
@@ -5236,7 +5236,7 @@
   }
   var CLOCHE = { onglet: "resoudre", ouv: {} };
   // « À résoudre » par rubrique ; salaires automatiques d'un même mois et même étape regroupés en une ligne.
-  var RUBS_NOTIF = [["💰", "Finances"], ["👥", "RH"], ["📦", "Magasins · sorties de stock"], ["🎯", "Missions"], ["🤝", "Commercial"]];
+  var RUBS_NOTIF = [["💵", "Paie RH"], ["💰", "Finances"], ["👥", "RH"], ["📦", "Magasins · sorties de stock"], ["🎯", "Missions"], ["🤝", "Commercial"]];
   function groupesNotifs(A) {
     var MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
     return RUBS_NOTIF.map(function (rb) {
