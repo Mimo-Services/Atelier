@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-01 OV";
+  var VERSION_APP = "2026-12-02 OW";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3523,7 +3523,7 @@
       "<label>Projet</label><select id='dcPr'>" + optsCom(K.projets.map(function (p) { return p.nom; }), "", "— choisir —") + "<option value='+'>➕ Nouveau projet</option></select>" +
       "<div id='dcNP' style='display:none' class='ligne'><div style='flex:2'><label>Nom du projet</label><input id='dcNPn'></div><div><label>Code produit</label><input id='dcNPc' style='text-transform:uppercase'></div></div>" +
       "<div class='ligne'><div style='flex:2'><label>Compte bénéficiaire</label><select id='dcBen'>" + optsCom(K.beneficiaires || [], "", "— choisir —") + "</select></div>" +
-      "<div><label>Devise</label><select id='dcDev'><option>GNF</option><option>EURO</option><option>USD</option><option>TND</option></select></div></div>" +
+      "<div><label>Devise</label><select id='dcDev' disabled title='La devise suit le compte bénéficiaire'><option>GNF</option><option>EURO</option><option>USD</option><option>TND</option></select></div></div>" +
       "<div class='info'>Le compte fixe la société (AB ou M2S). N° : N°/CODE CLIENT/CODE PRODUIT/ANNÉE.</div></div>" +
       "<div id='dcBB'><label>Bon de commande</label><select id='dcB'></select></div><div class='info' id='dcI'></div><div id='apDoc'></div>" +
       (fact ? "<label>Régime de la facture</label><select id='dcRg'>" + optsCom(K.regimes || ["Administration", "Privé", "Exonéré"], "Administration") + "</select><div class='info' id='dcRgI'></div>" +
@@ -3592,7 +3592,9 @@
     }
     $("dcC").onchange = function () { majSC(); var c = contrat(); if ($("dcRg") && c) $("dcRg").value = c.regime || "Administration"; majRg(); majContrat(); if (c && c.direct && !lignes.length) { lignes.push({ designation: "", qte: 0, pu: 0 }); dessinerLignes(); } }; $("dcB").onchange = chargerBdc;
     ["dcCl", "dcNReg"].forEach(function (id) { $(id).onchange = function () { majSC(); var c = contrat(); if ($("dcRg") && c) $("dcRg").value = c.regime || "Administration"; majRg(); majContrat(); if (!lignes.length) { lignes.push({ designation: "", qte: 0, pu: 0 }); dessinerLignes(); } }; });
-    ["dcPr", "dcBen", "dcDev"].forEach(function (id) { $(id).onchange = function () { majSC(); totaux(); if (id === "dcBen" && fact && $("dcE")) { var d0 = new Date($("dcD").value + "T00:00:00").getTime() || Date.now(); $("dcE").value = dateISO(d0 + soc().delai * 86400000); } }; });
+    var devSuitCpt = function () { if ($("dcBen") && $("dcDev")) $("dcDev").value = dvCpt($("dcBen").value); };   // la devise suit le compte bénéficiaire
+    devSuitCpt();
+    ["dcPr", "dcBen", "dcDev"].forEach(function (id) { $(id).onchange = function () { if (id === "dcBen") devSuitCpt(); majSC(); totaux(); if (id === "dcBen" && fact && $("dcE")) { var d0 = new Date($("dcD").value + "T00:00:00").getTime() || Date.now(); $("dcE").value = dateISO(d0 + soc().delai * 86400000); } }; });
     var cptTouche = false;   // compte bancaire : coché d'office pour l'Administration, tant que l'utilisateur n'a pas choisi
     function majRg() { if (!$("dcRg")) return; var c = contrat(); $("dcRgI").textContent = c && $("dcRg").value !== c.regime ? "⚠️ Différent du régime du client (" + c.regime + ") : pour cette facture seulement." : ""; if ($("dcCpt") && !cptTouche) $("dcCpt").checked = $("dcRg").value === "Administration"; totaux(); }
     if ($("dcRg")) $("dcRg").onchange = majRg;
