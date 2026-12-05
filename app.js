@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-05 PR";
+  var VERSION_APP = "2026-12-05 PS";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -459,7 +459,7 @@
           (E ? "<span class='info' style='margin:0'>Écart au " + esc(fr(E.soldeAu)) + " (recalculé) : <b style='color:" + (Math.abs(E.ecart || 0) > 1 ? "#ff8a80" : "#81c784") + "'>" + gnf(E.ecart) + "</b>" + (E.ecartAudit !== undefined && Math.round(E.ecartAudit) !== Math.round(E.ecart) ? " (audit : " + gnf(E.ecartAudit) + ")" : "") + "</span>" : "") + "</div>" +
           (E && Math.abs(E.ecart || 0) > 1 ? "<div class='info' style='margin:2px 0'>Somme des lignes « sur le relevé seul » : " + gnf(Lc.filter(function (x) { return x.sens === "Relevé seul"; }).reduce(function (t, x) { return t + x.m; }, 0)) + " · « dans Base seule » : " + gnf(Lc.filter(function (x) { return x.sens === "Base seule"; }).reduce(function (t, x) { return t + x.m; }, 0)) + "</div>" : "");
         if (E && E.chercher && !Lc.length && Math.abs(E.ecart || 0) > 1) h += "<div class='info' style='margin:4px 0;color:#ffb74d'>Toutes les lignes auditées concordent : l'écart vient d'une période pas encore comparée ou d'une ligne de Base modifiée depuis l'audit.</div>" +
-          "<button class='bouton second' data-cto='" + esc(cpt) + "' data-du='" + esc(E.chercher.du) + "' data-au='" + esc(E.chercher.au) + "' style='width:auto;margin:4px 0 0'>🔎 Chercher l'origine (du " + esc(fr(E.chercher.du)) + " au " + esc(fr(E.chercher.au)) + ")</button>";
+          "<button class='bouton second' data-ctog='" + esc(cpt) + "' data-du='" + esc(E.chercher.du) + "' data-au='" + esc(E.chercher.au) + "' style='width:auto;margin:4px 0 0'>🔎 Chercher l'origine (du " + esc(fr(E.chercher.du)) + " au " + esc(fr(E.chercher.au)) + ")</button>";
         Lc.forEach(function (x) { var i = AB.indexOf(x), rel = x.sens === "Relevé seul";
           var cand = AB.filter(function (z) { return z.compte === cpt && z.sens !== x.sens && (z.m < 0) === (x.m < 0); })
             .sort(function (a, b) { return Math.abs(Math.abs(a.m) - Math.abs(x.m)) - Math.abs(Math.abs(b.m) - Math.abs(x.m)); });
@@ -531,8 +531,8 @@
       if (!src || !mt) { alert("Choisissez le compte qui paie et le montant."); return; }
       if (confirm("Rembourser " + mt + " de « " + src + " » vers « " + x.caisse + " » ?\nL'opération est inscrite tout de suite dans Base, sans validation.")) ctlAction({ op: "rembourser", cle: x.cle, source: src, montant: mt }, b, "💵 Rembourser maintenant"); }; });
     Q("[data-cteb]", function (b) { b.onclick = function () { var k = b.getAttribute("data-cteb").split("|"), x = r.erreursBanque[+k[0]], c = prompt((k[1] === "resolue" ? "Erreur banque résolue" : "Réclamation envoyée à la banque") + " : " + x.compte + "\n\nCommentaire (obligatoire) :"); if (!c || c.trim().length < 3) return; ctlAction({ op: "errbanque", cle: x.cle, etat: k[1], commentaire: c.trim() }, b, b.textContent); }; });
-    Q("[data-cto]", function (b) { b.onclick = function () {
-      AUD.compte = b.getAttribute("data-cto"); AUD.du = b.getAttribute("data-du"); AUD.au = b.getAttribute("data-au");
+    Q("[data-ctog]", function (b) { b.onclick = function () {
+      AUD.compte = b.getAttribute("data-ctog"); AUD.du = b.getAttribute("data-du"); AUD.au = b.getAttribute("data-au");
       AUD.lignes = null; AUD.fichier = ""; AUD.fichierData = null; AUD.depuisDepot = false; AUD.semaineDepot = ""; AUD.lien = ""; AUD.res = null; AUD.msg = "";
       ctlOuvrirAudit("banque", b); setTimeout(function () { if ($("abGo")) $("abGo").click(); }, 300); }; });
     Q("[data-ctk]", function (b) { b.onclick = function () { ouvrirAuditDepot(r.banques[+b.getAttribute("data-ctk")], b); }; });
