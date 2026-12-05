@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-05 PQ";
+  var VERSION_APP = "2026-12-05 PR";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1757,6 +1757,15 @@
       };
       if ($("fnAnX")) $("fnAnX").onclick = function () {
         var m = prompt("Annuler l'exécution de " + d.no + " (" + gnf(d.montant) + " " + d.devise + ") et retirer son écriture de Base : motif ?", "doublon de " + DX.map(function (z) { return z.no; }).join(", ")); if (m === null) return;
+        if (!m.trim()) { alert("⛔ Motif obligatoire."); return; }
+        envoyerFin("annulerExec", { no: d.no, commentaire: m.trim() }, "Annulation exécution " + d.no, d.no);
+      };
+    }
+    else if (role === "DG" && d.statut === "Exécutée") {   // DG : annulation d'une exécution (doublon non détecté, erreur), écriture retirée de Base
+      A.insertAdjacentHTML("beforeend", "<details class='carte'><summary class='info' style='cursor:pointer'>🚫 Annuler cette exécution (doublon, erreur)</summary>" +
+        "<div class='info'>La demande passe « Annulée » et son écriture est retirée automatiquement de Base. Walid est prévenu.</div><button class='bouton second' id='fnAnX2' style='color:#ff8a80'>🚫 Annuler l'exécution de " + esc(d.no) + "</button></details>");
+      $("fnAnX2").onclick = function () {
+        var m = prompt("Annuler l'exécution de " + d.no + " (" + d.montant + " " + d.devise + ") et retirer son écriture de Base : motif ?", ""); if (m === null) return;
         if (!m.trim()) { alert("⛔ Motif obligatoire."); return; }
         envoyerFin("annulerExec", { no: d.no, commentaire: m.trim() }, "Annulation exécution " + d.no, d.no);
       };
