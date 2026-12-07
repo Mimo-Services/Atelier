@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 PV";
+  var VERSION_APP = "2026-12-07 PX";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1441,8 +1441,12 @@
      gardé sur l'appareil. src : fin (Finances), cb (billets), pm (missions prestataires). */
   var VG = {}, VGq = [], VGt = null, VGscanT = null, VGobs = null;
   function vgHtml(src, no, p, t) { t = t || 64;
-    return "<span class='vg' data-vg='" + esc(src) + "|" + esc(no) + "|" + esc(p.id) + "' style='width:" + t + "px;height:" + t + "px;font-size:" + Math.round(t / 2.6) + "px'>" + (p.type === "pdf" ? "📄" : "🖼️") + "</span>"; }
-  function vgImg(el, v) { if (v) { el.innerHTML = "<img src='" + v + "' alt=''>"; el.classList.add("vgOk"); } }
+    return "<span class='vg' data-vg='" + esc(src) + "|" + esc(no) + "|" + esc(p.id) + "' style='display:inline-flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;flex:0 0 auto;width:" + t + "px;height:" + t + "px;min-width:" + t + "px;font-size:" + Math.round(t / 2.6) + "px'>" + (p.type === "pdf" ? "📄" : "🖼️") + "</span>"; }
+  function vgImg(el, v) { if (v) { el.innerHTML = "<img src='" + v + "' alt='' style='width:100%;height:100%;object-fit:cover;object-position:top;display:block'>"; el.classList.add("vgOk"); } }
+  // Styles des vignettes injectés ici (ne dépendent pas d'index.html ni de son cache).
+  try { var stVg = document.createElement("style"); stVg.textContent = ".vg{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;box-sizing:border-box;border-radius:8px;background:var(--fond,#222);border:1px solid var(--bord,#444);overflow:hidden;vertical-align:middle;position:relative}" +
+    ".vg img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}.vgRetire .vg{opacity:.35;filter:grayscale(1)}" +
+    ".vgRetire .vg::after{content:'';position:absolute;left:-10%;top:50%;width:120%;border-top:3px solid #ff5252;transform:rotate(-35deg)}.vgRetire small,.vgRetire>span{text-decoration:line-through}"; document.head.appendChild(stVg); } catch (eSt) {}
   function vgPoser(id, v) { VG[id] = v; if (v) ecrire("vg:" + id, v).catch(function () {}); }
   function vgDemander(el) {
     var k = el.getAttribute("data-vg").split("|"), id = k[2]; if (!id) return;
@@ -1514,10 +1518,58 @@
     var bin = atob(f.data), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     vgPdf(u).then(function (v) { f._vg = v; vgImg(el, v); }).catch(function () {});
   }
+  // 📄 PDF affiché dans l'app (sous les vignettes) : page par page, zoom, télécharger, imprimer. Repli : nouvel onglet si pdf.js est indisponible.
+  function pdfVoir(blob, cible, nom) {
+    cible.innerHTML = "<div class='info'>⏳ Ouverture du PDF…</div>";
+    var bt = "class='bouton second' style='width:auto;flex:0 0 auto;margin:0;padding:6px 10px'";
+    blob.arrayBuffer().then(function (buf) { return pdfjsCharger().then(function (lib) { return lib.getDocument({ data: new Uint8Array(buf) }).promise; }); }).then(function (doc) {
+      var pg = 1, zoom = 1, n = doc.numPages, enCours = false;
+      cible.innerHTML = "<div style='margin-top:8px;border:1px solid var(--bord);border-radius:10px;padding:8px'>" +
+        "<div class='ligne' style='flex-wrap:wrap;gap:6px;align-items:center'><button " + bt + " data-pv='prec'>◀</button><b data-pv='num' style='flex:0 0 auto'></b><button " + bt + " data-pv='suiv'>▶</button>" +
+        "<span style='flex:1'></span><button " + bt + " data-pv='moins'>−</button><span data-pv='z' style='flex:0 0 auto;min-width:44px;text-align:center'></span><button " + bt + " data-pv='plus'>+</button>" +
+        "<button " + bt + " data-pv='dl'>⬇️ Télécharger</button><button " + bt + " data-pv='imp'>🖨️ Imprimer</button><button " + bt + " data-pv='x'>✕</button></div>" +
+        "<div data-pv='zone' style='overflow:auto;margin-top:8px;max-height:80vh;background:#fff;border-radius:6px;touch-action:pan-x pan-y pinch-zoom'><canvas data-pv='c' style='display:block'></canvas></div></div>";
+      var Q = function (k) { return cible.querySelector("[data-pv='" + k + "']"); };
+      function rendre() {
+        if (enCours) return; enCours = true;
+        Q("num").textContent = pg + " / " + n; Q("z").textContent = Math.round(zoom * 100) + " %";
+        Q("prec").disabled = pg <= 1; Q("suiv").disabled = pg >= n;
+        doc.getPage(pg).then(function (page) {
+          var largeur = Math.max(280, Q("zone").clientWidth - 2), v0 = page.getViewport({ scale: 1 }), dpr = window.devicePixelRatio || 1;
+          var vp = page.getViewport({ scale: largeur / v0.width * zoom * dpr }), c = Q("c");
+          c.width = Math.round(vp.width); c.height = Math.round(vp.height); c.style.width = Math.round(vp.width / dpr) + "px"; c.style.height = Math.round(vp.height / dpr) + "px";
+          return page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+        }).catch(function () {}).then(function () { enCours = false; });
+      }
+      Q("prec").onclick = function () { if (pg > 1) { pg--; rendre(); } };
+      Q("suiv").onclick = function () { if (pg < n) { pg++; rendre(); } };
+      Q("moins").onclick = function () { if (zoom > 0.5) { zoom = Math.round((zoom - 0.25) * 100) / 100; rendre(); } };
+      Q("plus").onclick = function () { if (zoom < 4) { zoom = Math.round((zoom + 0.25) * 100) / 100; rendre(); } };
+      Q("x").onclick = function () { cible.innerHTML = ""; };
+      Q("dl").onclick = function () { var u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = /\.pdf$/i.test(nom) ? nom : nom + ".pdf"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000); };
+      Q("imp").onclick = function () {   // toutes les pages en images dans un cadre caché, puis impression (fonctionne aussi sur téléphone)
+        var b0 = this; b0.disabled = true; b0.textContent = "⏳…"; var imgs = [], k = 1;
+        (function suite() {
+          if (k > n) {
+            var f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
+            var dd = f.contentWindow.document; dd.open(); dd.write("<html><head><title>" + esc(nom) + "</title><style>@page{margin:0}body{margin:0}img{width:100%;display:block;page-break-after:always}</style></head><body>" + imgs.map(function (s) { return "<img src='" + s + "'>"; }).join("") + "</body></html>"); dd.close();
+            setTimeout(function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {} b0.disabled = false; b0.textContent = "🖨️ Imprimer"; setTimeout(function () { f.remove(); }, 60000); }, 400);
+            return;
+          }
+          doc.getPage(k).then(function (page) { var vp = page.getViewport({ scale: 2 }), c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height;
+            return page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise.then(function () { imgs.push(c.toDataURL("image/jpeg", 0.9)); }); }).then(function () { k++; suite(); }, function () { b0.disabled = false; b0.textContent = "🖨️ Imprimer"; });
+        })();
+      };
+      rendre();
+    }).catch(function () {   // pdf.js indisponible (hors ligne au premier usage…) : ancien comportement
+      cible.innerHTML = "<div class='info'>Aperçu intégré indisponible (réseau nécessaire la première fois) — ouverture dans un onglet.</div>";
+      window.open(URL.createObjectURL(blob), "_blank");
+    });
+  }
   function voirPiece(no, p, cible, apiNom) {
     var aff = function (o) {
+      if (p.type === "pdf" || /pdf/.test(o.type || "")) { pdfVoir(o, cible, p.nom || "piece.pdf"); return; }
       var url = URL.createObjectURL(o);
-      if (p.type === "pdf") { window.open(url, "_blank"); return; }
       cible.innerHTML = "<img src='" + url + "' style='max-width:100%;border-radius:8px;margin-top:8px'>";
     };
     if (PIECES[p.id]) { aff(PIECES[p.id]); return; }
@@ -2030,7 +2082,7 @@
   }
   function lierFichiers(id) {
     FICH[id] = [];
-    function maj() { $(id + "Li").innerHTML = FICH[id].length ? "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-top:6px'>" + FICH[id].map(function (f, i) { return "<div style='display:flex;flex-direction:column;align-items:center;gap:2px;max-width:120px'><span class='vg' data-vl='" + i + "' style='width:84px;height:84px;font-size:30px'>" + (/pdf/.test(f.type || "") ? "📄" : "🖼️") + "</span>" +
+    function maj() { $(id + "Li").innerHTML = FICH[id].length ? "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-top:6px'>" + FICH[id].map(function (f, i) { return "<div style='display:flex;flex-direction:column;align-items:center;gap:2px;max-width:120px'><span class='vg' data-vl='" + i + "' style='display:inline-flex;align-items:center;justify-content:center;overflow:hidden;width:84px;height:84px;font-size:30px'>" + (/pdf/.test(f.type || "") ? "📄" : "🖼️") + "</span>" +
         "<span style='font-size:11px;word-break:break-all;text-align:center'>" + esc(f.nom) + " (" + Math.round(f.data.length * 0.75 / 1024) + " Ko)</span><button class='lien' data-x='" + i + "'>retirer</button></div>"; }).join("") + "</div>" : "";
       Array.prototype.forEach.call($(id + "Li").querySelectorAll("[data-vl]"), function (el) { vgLocal(FICH[id][+el.getAttribute("data-vl")], el); });
       Array.prototype.forEach.call($(id + "Li").querySelectorAll("[data-x]"), function (b) { b.onclick = function () { FICH[id].splice(+b.getAttribute("data-x"), 1); maj(); }; }); }
