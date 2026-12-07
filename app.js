@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 QE";
+  var VERSION_APP = "2026-12-07 QF";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2203,7 +2203,7 @@
     var srcAchat = src.type === "Achat fournisseur" || src.type === "Facture d'achat" || src.type === "Règlement fournisseur";
     var A1 = { piece: srcAchat && (src.op === "Sans facture" || (src.type === "Règlement fournisseur" && !src.refFacture)) ? "Sans facture (reçu ou rien)" : "Avec facture",
                pay: src.type === "Facture d'achat" ? "À payer plus tard" : src.type === "Règlement fournisseur" && src.op !== "Achat comptant" ? (src.facture || (src.limiter && !src.avance) ? "Régler une facture déjà saisie" : "Avance (sans facture)") : "Payé maintenant",
-               dest: src.categorie && CATS_STOCK.indexOf(src.categorie) < 0 ? "💸 Charge ou prestation (passe directement)" : src.categorie === "Fourniture Importee" ? "📦 Stock · fourniture importée (Suivi Achats)" : "📦 Stock · fourniture locale (Suivi Achats)" };
+               dest: A0.usage && A0.usage.type ? "⚡ Utilisation directe (fourniture, sans stock)" : src.categorie && CATS_STOCK.indexOf(src.categorie) < 0 ? "💸 Charge ou prestation (passe directement)" : src.categorie === "Fourniture Importee" ? "📦 Stock · fourniture importée (Suivi Achats)" : "📦 Stock · fourniture locale (Suivi Achats)" };
     var REG = {}; if (src.facture) REG[src.facture] = { on: true, mt: src.recu > 0 && src.deviseRecue ? src.recu : src.montant };   // règlement : factures cochées
     var fourActifs = F.fournisseurs.filter(function (f) { return f.actif !== false; }), raisonsF = [];
     fourActifs.forEach(function (f) { if (raisonsF.indexOf(fourRaison(f)) < 0) raisonsF.push(fourRaison(f)); }); raisonsF.sort();
@@ -2214,9 +2214,11 @@
     // Type effectif : « Achat fournisseur » + règlement d'une facture déjà saisie / avance = « Règlement fournisseur ».
     function tType() { var t0 = v("ffType"); if (t0 === "Achat fournisseur" && PAY_REG.indexOf(v("ffPay")) >= 0) { var rm = v("ffPay") === PAY_REG[1] ? "Avance (sans facture)" : "Factures à régler"; if ($("ffRegM").value !== rm) $("ffRegM").value = rm; return "Règlement fournisseur"; } return t0; }
     function estAchat() { return tType() === "Achat fournisseur"; }
+    function projetAchat() { return v("ffAUt") === "Projet / chantier" ? v("ffAUr").replace(/\s+/g, " ").trim() : ""; }
+    function projetFour() { return estAchat() ? projetAchat() : v("ffProj").replace(/\s+/g, " ").trim(); }
     // Achat : le compte du fournisseur découle de la société bénéficiaire + projet (créé s'il n'existe pas encore).
     function compteAchat(soc) {
-      var r = v("ffFour").trim(), C = comptesDe(r), so = soc || v("ffSoc"), pr = v("ffProj").replace(/\s+/g, " ").trim();
+      var r = v("ffFour").trim(), C = comptesDe(r), so = soc || v("ffSoc"), pr = projetFour();
       if (!r) return "";
       var ex = C.filter(function (c) { return (c.societe || "") === so && (c.projet || "").toLowerCase() === pr.toLowerCase(); })[0];
       return ex ? ex.nom : [C.length ? fourRaison(C[0]) : r, so, pr].filter(String).join(" — ");
@@ -2267,7 +2269,7 @@
       "<div id='ffTauxB' style='flex:2'><label id='ffTauxL'>Taux de change (1 unité = … GNF)</label><input id='ffTaux' inputmode='decimal' placeholder='obligatoire' value='" + esc(src.taux && src.devise !== "GNF" ? src.taux : "") + "'><div class='info' id='ffTauxI'></div></div></div>" +
       "<div id='ffAchatB'><div class='ligne'><div id='ffPieceB'><label>Pièce</label><select id='ffPiece'>" + opts(["Avec facture", "Sans facture (reçu ou rien)"], A1.piece) + "</select></div>" +
       "<div><label>Paiement</label><select id='ffPay'>" + opts(["Payé maintenant", "À payer plus tard"].concat(PAY_REG), A1.pay) + "</select></div></div></div>" +
-      "<div id='ffDestB'><label>Destination</label><select id='ffDest'>" + opts(["📦 Stock · fourniture locale (Suivi Achats)", "📦 Stock · fourniture importée (Suivi Achats)", "💸 Charge ou prestation (passe directement)"], A1.dest) + "</select></div>" +
+      "<div id='ffDestB'><label>Destination</label><select id='ffDest'>" + opts(["📦 Stock · fourniture locale (Suivi Achats)", "📦 Stock · fourniture importée (Suivi Achats)", "⚡ Utilisation directe (fourniture, sans stock)", "💸 Charge ou prestation (passe directement)"], A1.dest) + "</select></div>" +
       "<div id='ffOpB'><label>Mouvement</label><select id='ffOp'>" + opts(F.opsBanque, src.type === "Mouvement de trésorerie" ? (src.op === "Dépôt de chèque" || (src.op === "Virement" && src.mode === "Chèque") ? "Remise chèque" : src.op) : "", "— choisir —") + "</select></div>" +
       "<div id='ffOcB'><label>Opération constatée (sans validation)</label><select id='ffOc'>" + opts(F.opsConstatees || [], src.type === "Opération constatée" ? src.op : "", "— choisir —") + "</select></div>" +
       "<div class='ligne' id='ffSocRow'><div><label id='ffSocL'>Société (payeuse)</label><select id='ffSoc'>" + opts(["AB", "M2S", "CASAFINO"].concat(src.societe === "DG" ? ["DG"] : []), (srcAchat && (src.pourCompte || (fourSrc && fourSrc.societe))) || src.societe || "AB") + "</select></div>" +
@@ -2309,8 +2311,8 @@
       "<div id='ffAchB' class='carte' style='margin-top:10px'><h3>📦 Achat (Suivi Achats)</h3>" +
       // ⚡ Utilisation directe : entrée au Suivi Achats puis sortie aussitôt (stock inchangé, coût tracé)
       "<div id='ffAUsB'><label>Destination</label><select id='ffAUs'>" + opts(["📦 Mettre en stock", "⚡ Utilisation directe (sans stockage)"], A0.usage && A0.usage.type ? "⚡ Utilisation directe (sans stockage)" : "📦 Mettre en stock") + "</select>" +
-      "<div id='ffAUdB' class='ligne'><div style='flex:1.3;min-width:150px'><label>Utilisé pour</label><select id='ffAUt'>" + opts(USAGES_DIRECTS, (A0.usage || {}).type || "", "— choisir —") + "</select></div>" +
-      "<div style='flex:2' id='ffAUrB'><label id='ffAUrL'>Précision</label><input id='ffAUr' list='ffAUrD' value='" + esc((A0.usage || {}).ref || "") + "'><datalist id='ffAUrD'></datalist></div></div></div>" +
+      "<div id='ffAUdB' class='ligne'><div style='flex:1.3;min-width:150px'><label>Utilisé pour</label><select id='ffAUt'>" + opts(USAGES_DIRECTS, (A0.usage || {}).type || ((fourSrc && fourSrc.projet) || src.projet ? "Projet / chantier" : ""), "— choisir —") + "</select></div>" +
+      "<div style='flex:2' id='ffAUrB'><label id='ffAUrL'>Précision</label><input id='ffAUr' list='ffAUrD' value='" + esc((A0.usage || {}).ref || (fourSrc && fourSrc.projet) || src.projet || "") + "'><datalist id='ffAUrD'></datalist></div></div></div>" +
       "<div id='ffANB'><label>Nature (quel article ?)</label><select id='ffAN'>" + opts(["Article existant", "Nouvel article", "Frais"], A0.nature, "— choisir —") + "</select></div>" +
       "<div id='ffAMagB'><label>🏬 Magasin de destination</label><select id='ffAMag'></select></div>" +
       "<div id='ffAEx'><div class='ligne'><div><label>Catégorie d'article</label><select id='ffACat'>" + opts(AC.categories, A0.categorie, "— choisir —") + "</select></div>" +
@@ -2339,7 +2341,7 @@
     $("vueListe").innerHTML = h; montrer("vueListe"); lierFichiers("ffP"); if ($("ffXB")) lierFichiers("ffX");
     // Ordre de saisie : 1) quoi / à qui (pièce, fournisseur…) → 2) devise et montant du bénéficiaire → 3) sociétés, mode, compte → 4) devise (du compte), taux, montant.
     (function () { var ap = $("ffType");
-      ["ffAchatB", "ffOpB", "ffOcB", "ffRhB", "ffFourB", "ffRegB", "ffFactB", "ffBdvB", "ffEqB", "ffCatB", "ffBenB", "ffObjB", "ffDestB", "ffSocRow", "ffPrjB", "ffRefB", "ffModeB", "ffCptZ", "ffRecuB", "ffDevRow", "ffMtB", "ffCrsB", "ffCrsI", "ffChqI"].forEach(function (id) {
+      ["ffAchatB", "ffOpB", "ffOcB", "ffRhB", "ffFourB", "ffRegB", "ffFactB", "ffDestB", "ffAUdB", "ffAchB", "ffBdvB", "ffEqB", "ffCatB", "ffBenB", "ffObjB", "ffSocRow", "ffPrjB", "ffRefB", "ffModeB", "ffCptZ", "ffRecuB", "ffDevRow", "ffMtB", "ffCrsB", "ffCrsI", "ffChqI"].forEach(function (id) {
         var el = $(id); if (!el) return; ap.parentNode.insertBefore(el, ap.nextSibling); ap = el; }); })();
     function v(id) { return $(id).value.trim(); }
     function nb(x) { x = String(x || "").replace(/[\s  ]/g, "").replace(",", "."); return parseFloat(x) || 0; }
@@ -2359,14 +2361,15 @@
         (ben > 0 && mt > 0 && mtManuel ? " Montant corrigé à la main → cours appliqué : 1 " + c.dev + " = " + fx(mt / ben) + " " + dev + "." : "") + " L'audit alignera le montant sur le relevé.";
     }
     function maj() {
-      var tU = tType(), achat = tU === "Achat fournisseur", avecF = v("ffPiece") === "Avec facture", stock = /^📦/.test(v("ffDest"));
+      var tU = tType(), achat = tU === "Achat fournisseur", avecF = v("ffPiece") === "Avec facture", stock = /^📦|^⚡/.test(v("ffDest")), directD = achat && /^⚡/.test(v("ffDest"));
+      $("ffAUs").value = directD ? "⚡ Utilisation directe (sans stockage)" : "📦 Mettre en stock";   // une seule question « Destination »
       var t = achat ? (v("ffPay") === "À payer plus tard" ? "Facture d'achat" : "Règlement fournisseur") : tU;
       var op = t === "Mouvement de trésorerie" ? v("ffOp") : t === "Opération constatée" ? v("ffOc") : "";
       // Devise de l'opération = devise du compte choisi (sauf facture à payer plus tard : devise de la facture, choisie).
       var cSel0 = F.comptes.filter(function (c) { return c.nom === v("ffCpt"); })[0];
       if (t !== "Facture d'achat" && cSel0) $("ffDev").value = cSel0.devise || "GNF";
       var dev = v("ffDev");
-      vis("ffAchatB", v("ffType") === "Achat fournisseur"); vis("ffPieceB", achat); vis("ffDestB", achat); vis("ffProjB", achat);
+      vis("ffAchatB", v("ffType") === "Achat fournisseur"); vis("ffPieceB", achat); vis("ffDestB", achat); vis("ffProjB", false);
       $("ffSocL").textContent = achat ? "Société bénéficiaire" : "Société (payeuse)";
       var socsV = ["AB", "M2S", "CASAFINO"].concat(achat ? [] : ["DG"]);
       vis("ffPaySB", achat && t === "Règlement fournisseur");
@@ -2382,7 +2385,7 @@
       vis("ffFourB", t === "Facture d'achat" || t === "Règlement fournisseur" || t === "Dépense de caisse");
       $("ffFourB").querySelector("label").textContent = t === "Dépense de caisse" ? "Fournisseur / prestataire (facultatif, pour son compte)" : "Fournisseur";
       var regl = t === "Règlement fournisseur" && !achat, avance = regl && v("ffRegM") === "Avance (sans facture)";
-      vis("ffRegB", regl); $("ffRegM").parentNode.querySelector("label").style.display = $("ffRegM").style.display = "none"; vis("ffRegFB", regl && !avance); vis("ffAvB", avance); vis("ffObjB", !regl && (!achat || !stock)); vis("ffProjB", achat || avance);
+      vis("ffRegB", regl); $("ffRegM").parentNode.querySelector("label").style.display = $("ffRegM").style.display = "none"; vis("ffRegFB", regl && !avance); vis("ffAvB", avance); vis("ffObjB", !regl && (!achat || !stock)); vis("ffProjB", avance);
       $("ffMt").readOnly = regl && !avance;
       var regC = regl && !avance ? dessinerFactures() : [];
       // Factures cochées : saisies dans leur devise, converties dans la devise du compte (cours de référence).
@@ -2463,7 +2466,7 @@
       // Société payeuse : libre (c'est le règlement qui choisit la source). Compte d'une société bénéficiaire payé par une autre → « pour le compte de » imposé (🔁 Inter-sociétés).
       $("ffSoc").disabled = false;
       vis("ffPcB", !achat && !regl && t === "Dépense de caisse");
-      vis("ffPrjB", t !== "Mouvement de trésorerie" && t !== "Facture d'achat" && (F.projets || []).length > 0);
+      vis("ffPrjB", !achat && t !== "Mouvement de trésorerie" && t !== "Facture d'achat" && (F.projets || []).length > 0);
       (function () { var q = (F.projets || []).filter(function (z) { return z.nom === v("ffPrjI"); })[0], pay = achat ? payeurAchat(t) : v("ffSoc");
         $("ffPrjH").textContent = q && on("ffPrjB") ? "🏗️ Coût du projet " + q.nom + (pay && q.societe && pay !== q.societe ? " · payé par " + pay + " pour " + q.societe + " (propriétaire) → dette en 🔁 Inter-sociétés" : "") : ""; })();
       if (achat) { var pay0 = payeurAchat(t); $("ffPc").value = pay0 !== v("ffSoc") ? v("ffSoc") : ""; }
@@ -2471,7 +2474,7 @@
       else { if (v("ffPc") === v("ffSoc")) $("ffPc").value = ""; $("ffPc").disabled = false; }
       var mtF = nb(v("ffMt"));
       if (fc && fc.article && on("ffCatB") && !v("ffCat") && (F.categories || []).indexOf(fc.article) >= 0) $("ffCat").value = fc.article;
-      if (achat) $("ffFourI").textContent = v("ffFour").trim() ? ["Compte : " + fourLibCompte(fc || { societe: v("ffSoc"), projet: v("ffProj").trim() }) + (fc ? "" : " (nouveau compte, créé à l'envoi)"),
+      if (achat) $("ffFourI").textContent = v("ffFour").trim() ? ["Compte : " + fourLibCompte(fc || { societe: v("ffSoc"), projet: projetAchat() }) + (fc ? "" : " (nouveau compte, créé à l'envoi)"),
           fc && fc.tva ? "assujetti TVA 18 %" + (mtF > 0 ? " (HT " + gnf(Math.round(mtF / 1.18)) + " + TVA " + gnf(mtF - Math.round(mtF / 1.18)) + " " + v("ffDev") + ")" : "") : "",
           t === "Règlement fournisseur" && v("ffPc") ? "payé par " + payeurAchat(t) + " pour " + v("ffSoc") + " → dette en 🔁 Inter-sociétés" : ""].filter(String).join(" · ") : "";
       else $("ffFourI").textContent = fc ? [fc.societe ? "bénéficiaire " + fc.societe : "toutes sociétés", fc.projet ? "projet " + fc.projet : "",
@@ -2505,12 +2508,13 @@
       vis("ffAchB", (achat ? stock : on("ffCatB") && (cat === "Fourniture Locale" || cat === "Fourniture Importee")) && t !== "Opération constatée" && !(achat && v("ffSoc") === "CASAFINO") && !(on("ffPcB") && v("ffPc") === "CASAFINO"));
       // Magasin de destination : par défaut celui de la société bénéficiaire (sinon le magasin de la production).
       var MG = AC.magasins || [], socB = v("ffSoc");
-      vis("ffAUsB", on("ffAchB") && v("ffAN") !== "Frais");
-      var directU = on("ffAUsB") && /^⚡/.test(v("ffAUs")); vis("ffANB", on("ffAchB") && !directU);
+      vis("ffAUsB", false);
+      var directU = on("ffAchB") && directD; vis("ffANB", on("ffAchB") && !directU);
+      $("ffAchB").style.border = $("ffAchB").style.padding = directU ? "0" : ""; $("ffAchB").querySelector("h3").style.display = directU ? "none" : "";   // utilisation directe : rien d'autre à saisir
       if (on("ffAchB")) $("ffAN").options[0].textContent = "— choisir : article existant ou nouvel article —";
-      var direct = on("ffAUsB") && /^⚡/.test(v("ffAUs")), ut = v("ffAUt");
-      vis("ffAUdB", direct); vis("ffAUrB", direct && ut && ut !== "Usage général");
-      if (direct && $("ffAUrB").getAttribute("data-t") !== ut) {   // liste d'aide selon le rattachement
+      var direct = directU, ut = v("ffAUt");
+      vis("ffAUdB", achat); vis("ffAUrB", achat && ut && ut !== "Usage général");
+      if (achat && $("ffAUrB").getAttribute("data-t") !== ut) {   // liste d'aide selon le rattachement
         $("ffAUrB").setAttribute("data-t", ut);
         $("ffAUrL").textContent = ut === "Projet / chantier" ? "Projet" : ut === "BDC / lot de production" ? "BDC (n° ou client)" : ut === "Entretien machine" ? "Machine" : "Précision";
         var LS = ut === "Projet / chantier" ? (F.projets || []) : ut === "BDC / lot de production" ? (function () { var b = {}; ((S.donnees && S.donnees.lots) || []).forEach(function (l) { if (l.bdc) b[l.bdc] = 1; }); return Object.keys(b).sort(); })() : [];
@@ -2555,7 +2559,7 @@
     ["ffType", "ffPiece", "ffPay", "ffPayS", "ffDest", "ffRegM", "ffRegS", "ffRegP", "ffAvS", "ffOp", "ffOc", "ffDev", "ffSoc", "ffPc", "ffFourC", "ffMode", "ffFact", "ffCpt", "ffCtp", "ffCat", "ffAN", "ffAUs", "ffAUt", "ffACat", "ffACatN", "ffPers", "ffMotRH", "ffPrjI", "ffASt", "ffAMag"].forEach(function (id) { $(id).onchange = maj; });
     $("ffASu").onchange = function () { this.setAttribute("data-t", "1"); maj(); };
     $("ffPayS").onchange = function () { payManuel = true; maj(); };
-    ["ffFour", "ffProj"].forEach(function (id) { $(id).oninput = maj; });
+    ["ffFour", "ffProj", "ffAUr"].forEach(function (id) { $(id).oninput = maj; });
     $("ffTaux").oninput = function () { tauxManuel = !!this.value; maj(); };
     $("ffBen").oninput = function (e) { if (e.isTrusted !== false || this.value) benManuel = !!this.value && this.value.trim() !== v("ffFour").trim(); };
     $("ffMt").oninput = function () { mtManuel = !!this.value; maj(); };
@@ -2571,12 +2575,12 @@
       var tU = tType(), achat = tU === "Achat fournisseur", avecF = v("ffPiece") === "Avec facture", m = $("ffMsg");
       var t = achat ? (v("ffPay") === "À payer plus tard" ? "Facture d'achat" : "Règlement fournisseur") : tU;
       var op = achat ? (t === "Règlement fournisseur" ? "Achat comptant" : avecF ? "" : "Sans facture") : t === "Mouvement de trésorerie" ? v("ffOp") : t === "Opération constatée" ? v("ffOc") : "";
-      var s = { no: src.no, type: t, op: op, societe: achat ? payeurAchat(t) : v("ffSoc"), pourCompte: achat ? v("ffPc") : on("ffPcB") ? v("ffPc") : "", projet: on("ffPrjB") ? v("ffPrjI") : "",
-        fourRaison: achat || estAvance() ? (comptesDe(v("ffFour")).length ? fourRaison(comptesDe(v("ffFour"))[0]) : v("ffFour").trim()) : "", fourSociete: achat ? v("ffSoc") : estAvance() ? v("ffAvS") : "", fourProjet: achat || estAvance() ? v("ffProj").replace(/\s+/g, " ").trim() : "", fournisseur: on("ffFourB") ? compteChoisi() : "", facture: t === "Règlement fournisseur" && !achat ? v("ffFact") : "",
+      var s = { no: src.no, type: t, op: op, societe: achat ? payeurAchat(t) : v("ffSoc"), pourCompte: achat ? v("ffPc") : on("ffPcB") ? v("ffPc") : "", projet: achat ? projetAchat() : on("ffPrjB") ? v("ffPrjI") : "",
+        fourRaison: achat || estAvance() ? (comptesDe(v("ffFour")).length ? fourRaison(comptesDe(v("ffFour"))[0]) : v("ffFour").trim()) : "", fourSociete: achat ? v("ffSoc") : estAvance() ? v("ffAvS") : "", fourProjet: achat || estAvance() ? projetFour().trim() : "", fournisseur: on("ffFourB") ? compteChoisi() : "", facture: t === "Règlement fournisseur" && !achat ? v("ffFact") : "",
         refFacture: achat && avecF ? v("ffRef") : "", echeance: t === "Facture d'achat" ? v("ffEch") : "", objet: v("ffObj"), montant: nb(v("ffMt")), devise: v("ffDev"), taux: nb(v("ffTaux")),
         mode: on("ffModeB") ? v("ffMode") : t === "Dépense de caisse" ? "Espèces" : "", compte: t === "Facture d'achat" ? "" : v("ffCpt"), contrepartie: on("ffCtpB") ? v("ffCtp") : "",
         beneficiaire: on("ffBenB") ? v("ffBen") : "", commentaire: v("ffCom"), personnel: t === "Paiement RH" ? v("ffPers") : "", motifRH: t === "Paiement RH" ? v("ffMotRH") : "",
-        categorie: achat && /^📦/.test(v("ffDest")) ? (/importée/.test(v("ffDest")) ? "Fourniture Importee" : "Fourniture Locale") : on("ffCatB") ? v("ffCat") : "", recu: on("ffBmtB") ? nb(v("ffBmt")) : on("ffRecuB") ? nb(v("ffRecu")) : on("ffEqB") ? nb(v("ffEq")) : 0, deviseRecue: on("ffBmtB") ? v("ffBdv") : "", moisEffet: on("ffMoisB") ? v("ffMois") : "", dateEffet: on("ffEffB") ? v("ffEff") : "", fourTel: v("ffTel"), fourNif: v("ffNif"), fourRib: v("ffRib") };
+        categorie: achat && /^📦|^⚡/.test(v("ffDest")) ? (/importée/.test(v("ffDest")) ? "Fourniture Importee" : "Fourniture Locale") : on("ffCatB") ? v("ffCat") : "", recu: on("ffBmtB") ? nb(v("ffBmt")) : on("ffRecuB") ? nb(v("ffRecu")) : on("ffEqB") ? nb(v("ffEq")) : 0, deviseRecue: on("ffBmtB") ? v("ffBdv") : "", moisEffet: on("ffMoisB") ? v("ffMois") : "", dateEffet: on("ffEffB") ? v("ffEff") : "", fourTel: v("ffTel"), fourNif: v("ffNif"), fourRib: v("ffRib") };
       if (src.anomBanque && !src.no) s.anomBanque = src.anomBanque;   // 📌 anomalie bancaire : résolue à la création
       var reglF = t === "Règlement fournisseur" && !achat && !estAvance();
       if (reglF) {
@@ -2607,12 +2611,12 @@
         if (!/^\d{4}$/.test(ica)) { $("ffMsg").textContent = "⛔ Année de la réserve fiscale (ex. " + (new Date().getFullYear() - 1) + ")."; return; }
         s.objet = String(s.objet || "").trim() + " [IMP:COM|" + ica + "]";
       }
-      if (on("ffAchB") && on("ffAUdB")) s.achat = { usage: { type: v("ffAUt"), ref: on("ffAUrB") ? v("ffAUr").trim() : "" } };   // ⚡ utilisation directe : rattachement seulement
+      if (on("ffAchB") && /^⚡/.test(v("ffDest"))) s.achat = { usage: { type: v("ffAUt"), ref: on("ffAUrB") ? v("ffAUr").trim() : "" } };   // ⚡ utilisation directe : rattachement seulement
       else if (on("ffAchB")) s.achat = { nature: v("ffAN"), categorie: v("ffACat"), article: v("ffAArt"), designation: v("ffADes"), catNouvel: v("ffACatN"),
         carac: { y: v("ffAY"), x: v("ffAX"), kg: v("ffAKg"), unites: v("ffAU"), metres: v("ffAM") }, quantite: nb(v("ffAQ")), expediteur: v("ffAExp"), typeFrais: v("ffATF"),
         articles: Array.prototype.filter.call(document.querySelectorAll(".ffAO"), function (c) { return c.checked; }).map(function (c) { return c.value; }),
-        magasin: on("ffAMagB") ? v("ffAMag") : (on("ffAUdB") ? v("ffAMag") || "" : ""),
-        usage: on("ffAUdB") ? { type: v("ffAUt"), ref: on("ffAUrB") ? v("ffAUr").trim() : "" } : null,
+        magasin: on("ffAMagB") ? v("ffAMag") : "",
+        usage: null,
         suivi: on("ffASuB") ? v("ffASu") === "Oui" : undefined, stockDirect: on("ffAStB") ? v("ffASt") : undefined };
       var A = s.achat;
       var err = t === "Paiement RH" && !s.personnel ? "personnel" : t === "Paiement RH" && !s.motifRH ? "motif RH" : on("ffModeB") && !s.mode ? "mode de paiement" :
