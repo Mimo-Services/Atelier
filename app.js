@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 QA";
+  var VERSION_APP = "2026-12-07 QC";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1436,6 +1436,91 @@
   }
 
   // Pièce : image affichée, PDF ouvert ; gardée en mémoire le temps de la session.
+  /* 🔎 Assistance à la saisie, partout :
+     - champs texte : propositions dès les premières lettres (valeurs déjà saisies dans DuoCore pour ce champ ; à défaut, ce qui a été saisi dans ce champ) ;
+     - listes de suggestions (datalist) : liste filtrée ;
+     - listes de choix de plus de 8 éléments : champ « taper pour filtrer ».
+     Exclus : nombres (montants, taux, quantités), dates, codes d'accès / mots de passe. Sans accents ni majuscules, début de mot d'abord, 8 propositions. */
+  var AC_SRC = {};   // id de champ → fonction renvoyant les valeurs connues (enregistrées par les écrans)
+  (function () {
+    try { var st = document.createElement("style"); st.textContent = ".acW{position:relative}.acBox{position:absolute;left:0;right:0;top:100%;z-index:60;margin-top:2px;background:var(--tuile,#262626);border:1px solid var(--bord,#555);border-radius:10px;max-height:300px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.45);display:none}" +
+      ".acIt{padding:11px 12px;border-bottom:1px solid var(--bord,#444);cursor:pointer;font-size:15px}.acIt:last-child{border-bottom:0}.acIt.on,.acIt:hover{background:rgba(255,138,80,.18)}.acIt b{color:#ff8a50}.acIt.vide{color:#999}" +
+      "input.acSel{cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 18px) 55%,calc(100% - 13px) 55%;background-size:5px 5px;background-repeat:no-repeat;padding-right:30px}"; document.head.appendChild(st); } catch (e) {}
+    function norm(x) { return String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+    function exclu(inp) {
+      var t = (inp.type || "text").toLowerCase(), id = inp.id || "";
+      return ["text", "search", ""].indexOf(t) < 0 || /decimal|numeric|tel/.test(inp.getAttribute("inputmode") || "") || /cherche|search|code|pass|mdp|pin|jeton|token/i.test(id + " " + (inp.name || "")) || inp.readOnly || inp.closest("[data-noac]");
+    }
+    var HIST = null; function hist() { if (!HIST) { try { HIST = JSON.parse(localStorage.getItem("acHist") || "{}"); } catch (e) { HIST = {}; } } return HIST; }
+    function memoriser(id, v) { v = String(v || "").trim(); if (!id || v.length < 2 || v.length > 120) return; var H = hist(), L = (H[id] || []).filter(function (x) { return x !== v; }); L.unshift(v); H[id] = L.slice(0, 60); try { localStorage.setItem("acHist", JSON.stringify(H)); } catch (e) {} }
+    function boite(w, inp, valeurs, choisi, tout) {
+      var box = document.createElement("div"); box.className = "acBox"; w.appendChild(box);
+      var items = [], sel = -1;
+      function cacher() { box.style.display = "none"; sel = -1; }
+      function montrer() {
+        var q = norm(inp.value.trim()), L = valeurs();
+        if (!q && !tout) { cacher(); return; }
+        items = (q ? L.filter(function (n) { return norm(n.t).indexOf(q) >= 0; }) : L.slice())
+          .sort(function (a, b) { if (!q) return 0; var x = norm(a.t), y = norm(b.t), ra = x.indexOf(q) === 0 ? 0 : x.indexOf(" " + q) >= 0 ? 1 : 2, rb = y.indexOf(q) === 0 ? 0 : y.indexOf(" " + q) >= 0 ? 1 : 2; return ra - rb; });
+        if (!tout) items = items.slice(0, 8);
+        if (!items.length || (!tout && items.length === 1 && norm(items[0].t) === q)) { cacher(); return; }
+        box.innerHTML = items.map(function (n, i) { var k = q ? norm(n.t).indexOf(q) : -1; return "<div class='acIt" + (n.vide ? " vide" : "") + "' data-i='" + i + "'>" + (k < 0 ? esc(n.t) : esc(n.t.substring(0, k)) + "<b>" + esc(n.t.substring(k, k + q.length)) + "</b>" + esc(n.t.substring(k + q.length))) + "</div>"; }).join("");
+        box.style.display = "block"; sel = -1;
+      }
+      function choisir(i) { if (!items[i]) return; cacher(); choisi(items[i]); }
+      box.addEventListener("mousedown", function (e) { e.preventDefault(); var it = e.target.closest(".acIt"); if (it) choisir(+it.getAttribute("data-i")); });
+      box.addEventListener("touchend", function (e) { var it = e.target.closest(".acIt"); if (it && !box._glisse) { e.preventDefault(); choisir(+it.getAttribute("data-i")); } box._glisse = false; }, { passive: false });
+      box.addEventListener("touchmove", function () { box._glisse = true; });
+      inp.addEventListener("input", function (e) { if (e.isTrusted !== false) montrer(); });
+      inp.addEventListener("focus", montrer);
+      inp.addEventListener("blur", function () { setTimeout(cacher, 180); });
+      inp.addEventListener("keydown", function (e) {
+        if (box.style.display !== "block") return;
+        var n = box.querySelectorAll(".acIt");
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + n.length) % n.length; Array.prototype.forEach.call(n, function (x, i) { x.classList.toggle("on", i === sel); }); n[sel].scrollIntoView({ block: "nearest" }); }
+        else if (e.key === "Enter" && (sel >= 0 || (tout && n.length === 1))) { e.preventDefault(); choisir(sel >= 0 ? sel : 0); }
+        else if (e.key === "Escape") cacher();
+      });
+    }
+    function envelopper(el) { var w = document.createElement("div"); w.className = "acW"; el.parentNode.insertBefore(w, el); w.appendChild(el); return w; }
+    function brancherTexte(inp) {
+      inp.setAttribute("data-acx", "1");
+      var dlId = inp.getAttribute("list"); if (dlId) { inp.setAttribute("data-ac", dlId); inp.removeAttribute("list"); }
+      if (exclu(inp)) return;
+      inp.setAttribute("autocomplete", "off");
+      var id = inp.id, w = envelopper(inp);
+      boite(w, inp, function () {
+        var L = [];
+        if (dlId) { var dl = document.getElementById(dlId); if (dl) L = Array.prototype.map.call(dl.options, function (o) { return o.value; }); }
+        else if (AC_SRC[id]) { try { L = AC_SRC[id]() || []; } catch (e) { L = []; } }
+        if (!L.length) L = hist()[id] || [];
+        var vu = {}; return L.filter(function (x) { x = String(x || "").trim(); if (!x || vu[norm(x)]) return false; vu[norm(x)] = 1; return true; }).map(function (x) { return { t: String(x).trim() }; });
+      }, function (it) { inp.value = it.t; inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); });
+      if (!dlId) inp.addEventListener("change", function () { if (!AC_SRC[id]) memoriser(id, inp.value); });
+    }
+    // Liste de choix longue : champ de recherche à la place (la liste d'origine reste dans la page, cachée, et garde la valeur).
+    function brancherListe(sl) {
+      sl.setAttribute("data-acx", "1");
+      var w = envelopper(sl), inp = document.createElement("input"); inp.className = "acSel"; inp.setAttribute("autocomplete", "off"); inp.placeholder = "Taper pour chercher…";
+      w.insertBefore(inp, sl); sl.style.display = "none";
+      function texte() { var o = sl.options[sl.selectedIndex]; return o && o.value !== "" ? o.textContent : ""; }
+      function synchro() { if (document.activeElement !== inp) { inp.value = texte(); var o0 = sl.options[0]; inp.placeholder = o0 && o0.value === "" ? o0.textContent : "Taper pour chercher…"; } inp.disabled = sl.disabled; }
+      sl._acSync = synchro; synchro();
+      sl.addEventListener("change", synchro);
+      inp.addEventListener("focus", function () { inp.select(); });
+      inp.addEventListener("blur", function () { setTimeout(synchro, 200); });
+      boite(w, inp, function () { return Array.prototype.filter.call(sl.options, function (o) { return !o.disabled; }).map(function (o) { return { t: o.textContent, v: o.value, vide: o.value === "" }; }); },
+        function (it) { sl.value = it.v; synchro(); sl.dispatchEvent(new Event("change", { bubbles: true })); }, true);
+    }
+    function scan() {
+      Array.prototype.forEach.call(document.querySelectorAll("input:not([data-acx])"), brancherTexte);
+      Array.prototype.forEach.call(document.querySelectorAll("select:not([data-acx])"), function (sl) { if (sl.multiple || sl.closest("[data-noac]")) { sl.setAttribute("data-acx", "1"); return; } if (sl.options.length > 8) brancherListe(sl); });
+    }
+    var tS = null;
+    try { new MutationObserver(function () { clearTimeout(tS); tS = setTimeout(scan, 60); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
+    // Les écrans changent parfois la valeur d'une liste par programme : affichage resynchronisé.
+    setInterval(function () { Array.prototype.forEach.call(document.querySelectorAll("select[data-acx]"), function (sl) { if (sl._acSync) sl._acSync(); }); }, 400);
+  })();
   var PIECES = {};
   /* 🖼️ Vignettes des pièces jointes : tout élément [data-vg="src|no|id"] reçoit l'aperçu (image ou 1re page de PDF), chargé quand il devient visible,
      gardé sur l'appareil. src : fin (Finances), cb (billets), pm (missions prestataires). */
@@ -2100,6 +2185,9 @@
   // Catégories proposées : « Prélèvement DG » est automatique (virement vers un compte personnel) ; « Dépenses personnelles DG » réservée au DG.
   function catsFin(F) { return (F.categories || []).filter(function (c) { return c !== "Prélèvement DG" && (c !== "Dépenses personnelles DG" || F.role === "DG"); }); }
   var USAGES_DIRECTS = ["Projet / chantier", "BDC / lot de production", "Entretien machine", "Usage général"];
+  // 🔎 Propositions des champs texte Finances : valeurs déjà saisies dans DuoCore (plus récentes d'abord).
+  function acValeursFin(k) { return function () { return ((S.fin && S.fin.demandes) || []).slice().sort(function (a, b) { return (b.date || 0) - (a.date || 0); }).map(function (d) { return d[k]; }).filter(function (x) { return x && x !== "Sans facture"; }); }; }
+  AC_SRC.ffObj = AC_SRC.dmOb = acValeursFin("objet"); AC_SRC.ffBen = AC_SRC.dmBe = acValeursFin("beneficiaire"); AC_SRC.ffRef = AC_SRC.dmRf = acValeursFin("refFacture");
   function formulaireFin(src) {
     var F = S.fin; src = src || {};
     var A0 = src.achat || {}, AC = F.achat || { categories: [], articles: {}, ouverts: [], typesFrais: [] };
@@ -2257,6 +2345,7 @@
     function nb(x) { x = String(x || "").replace(/[\s  ]/g, "").replace(",", "."); return parseFloat(x) || 0; }
     function vis(id, ok) { $(id).style.display = ok ? "" : "none"; }
     function on(id) { return $(id).style.display !== "none"; }
+    var benManuel = !!src.beneficiaire;
     var modePrec = src.mode, CONV = null, mtManuel = !!src.montant, REGBEN = null, tauxManuel = !!(src.taux && src.devise !== "GNF");
     // 💱 Montant bénéficiaire → montant dans la devise du compte, au cours de la dernière opération auditée de la paire (modifiable) ; sinon cours à saisir.
     function convertir(dev) {
@@ -2361,6 +2450,7 @@
       CONV = regl && !avance && REGBEN ? { ben: REGBEN.ben, dev: REGBEN.dev } : on("ffBmtB") ? { champ: "ffBmt", dev: bdv } : on("ffEqB") ? { champ: "ffEq", dev: devSal } : on("ffRecuB") ? { champ: "ffRecu", dev: devR } : null;
       convertir(dev);
       vis("ffBenB", (t === "Règlement fournisseur" && mode && mode !== "Espèces") || benExt);
+      if (on("ffBenB") && !benManuel && on("ffFourB")) { var nomF = v("ffFour").trim(); if ($("ffBen").value !== nomF) $("ffBen").value = nomF; }   // bénéficiaire = fournisseur tant qu'il n'est pas tapé
       vis("ffTauxB", dev !== "GNF");
       var Cf = comptesDe(v("ffFour")), curC = $("ffFourC").value || (fourSrc ? fourSrc.nom : "");
       if (Cf.map(function (c) { return c.nom; }).join("|") !== $("ffFourC").getAttribute("data-l")) {
@@ -2467,6 +2557,7 @@
     $("ffPayS").onchange = function () { payManuel = true; maj(); };
     ["ffFour", "ffProj"].forEach(function (id) { $(id).oninput = maj; });
     $("ffTaux").oninput = function () { tauxManuel = !!this.value; maj(); };
+    $("ffBen").oninput = function (e) { if (e.isTrusted !== false || this.value) benManuel = !!this.value && this.value.trim() !== v("ffFour").trim(); };
     $("ffMt").oninput = function () { mtManuel = !!this.value; maj(); };
     ["ffBmt", "ffEq", "ffRecu", "ffCrs"].forEach(function (id) { $(id).oninput = function () { mtManuel = false; maj(); }; });
     $("ffBdv").onchange = function () { mtManuel = false; maj(); };
