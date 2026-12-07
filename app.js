@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 QC";
+  var VERSION_APP = "2026-12-07 QE";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2382,7 +2382,7 @@
       vis("ffFourB", t === "Facture d'achat" || t === "Règlement fournisseur" || t === "Dépense de caisse");
       $("ffFourB").querySelector("label").textContent = t === "Dépense de caisse" ? "Fournisseur / prestataire (facultatif, pour son compte)" : "Fournisseur";
       var regl = t === "Règlement fournisseur" && !achat, avance = regl && v("ffRegM") === "Avance (sans facture)";
-      vis("ffRegB", regl); $("ffRegM").parentNode.querySelector("label").style.display = $("ffRegM").style.display = "none"; vis("ffRegFB", regl && !avance); vis("ffAvB", avance); vis("ffObjB", !regl && !achat); vis("ffProjB", achat || avance);
+      vis("ffRegB", regl); $("ffRegM").parentNode.querySelector("label").style.display = $("ffRegM").style.display = "none"; vis("ffRegFB", regl && !avance); vis("ffAvB", avance); vis("ffObjB", !regl && (!achat || !stock)); vis("ffProjB", achat || avance);
       $("ffMt").readOnly = regl && !avance;
       var regC = regl && !avance ? dessinerFactures() : [];
       // Factures cochées : saisies dans leur devise, converties dans la devise du compte (cours de référence).
@@ -2802,7 +2802,7 @@
   }
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) {
     var m = e.data || {};
-    if (m.type === "notif") { setTimeout(majCloche, 800); synchroniser(true).catch(function () {}); }
+    if (m.type === "notif") { if (!document.hidden) { clocheBandeau(m.data || {}); CL2.bandeauFait = true; } setTimeout(majCloche, 800); synchroniser(true).catch(function () {}); }
     if (m.type === "ouvrir") ouvrirDepuisNotif(m.data || {});
   });
   /* ---------- 👥 Ressources humaines : personnel, événements (validés par Walid), paie du mois ---------- */
@@ -3037,7 +3037,23 @@
     if ($("cbA")) $("cbA").onclick = function () { var m = prompt("Annuler " + x.no + " : motif ?"); if (m === null) return; CBV.fiche = ""; envoyerRH("cbAnnuler", { no: x.no, version: x.version, commentaire: m }, "Annulation " + x.no); };
     if ($("cbE")) $("cbE").onclick = function () { CBV.fiche = ""; CBV.form = x.type; CBV.edit = x; afficherRH(); };
     if ($("cbPay")) $("cbPay").onclick = function () {
-      payerBillet(x);
+      // ✈️ Billets non encore payés : seul (Paiement RH) ou plusieurs sur la même facture d'agence (Achat fournisseur).
+      var autres = (R.cb.liste || []).filter(function (z) { return z.no !== x.no && z.type === "Billet" && z.statut === "Validé" && !(z.pay || []).length && !z.dejaPaye; });
+      if (!autres.length) { payerBillet(x); return; }
+      $("cbAct").innerHTML = "<h3>💸 Paiement du billet</h3><label style='font-weight:400'><input type='radio' name='cbPm' value='seul' checked style='width:auto'> Ce billet seul (paiement RH)</label>" +
+        "<label style='font-weight:400'><input type='radio' name='cbPm' value='groupe' style='width:auto'> Facture de l'agence avec d'autres billets</label><div id='cbGr' style='display:none;margin:4px 0 0 22px'>" +
+        autres.map(function (z) { return "<label style='font-weight:400'><input type='checkbox' class='cbGc' data-no='" + esc(z.no) + "' style='width:auto'> " + esc(z.no) + " · " + esc(z.personnel) + (z.du ? " · départ " + jourFr(z.du) : "") + (z.billet ? " · n° " + esc(z.billet) : "") + "</label>"; }).join("") + "</div>" +
+        "<button class='bouton' id='cbPgo' style='margin-top:8px'>Continuer</button>";
+      Array.prototype.forEach.call(document.querySelectorAll("[name=cbPm]"), function (r) { r.onchange = function () { $("cbGr").style.display = r.value === "groupe" && r.checked ? "" : "none"; }; });
+      $("cbPgo").onclick = function () {
+        var grp = document.querySelector("[name=cbPm]:checked").value === "groupe";
+        if (!grp) { payerBillet(x); return; }
+        var L = [x].concat(autres.filter(function (z) { return document.querySelector(".cbGc[data-no='" + z.no + "']").checked; }));
+        if (L.length < 2) { alert("⛔ Cochez au moins un autre billet."); return; }
+        var obj = "Billets d'avion — " + L.map(function (z) { return z.personnel + (z.billet ? " (n° " + z.billet + ")" : ""); }).join(", ") + " " + L.map(function (z) { return "[" + z.no + "]"; }).join(" ");
+        var ouvrir = function () { formulaireFin({ type: "Achat fournisseur", categorie: "Prestation", objet: obj }); };
+        if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); });
+      };
     };
   }
 
@@ -5546,10 +5562,51 @@
     });
     return L.sort(function (a, b) { return (b.moi ? 1 : 0) - (a.moi ? 1 : 0) || (b.q || 0) - (a.q || 0); });
   }
+  /* 📋 À résoudre (opérations en cours) et 🔔 Reçues (notifications non lues) : deux icônes séparées.
+     Nouvelle notification : cloche qui pulse, pastille rouge, bandeau 5 s et petit son. */
+  var CL2 = { nonLues: -1 };
+  function clocheBoutons() {
+    if ($("btnAResoudre")) return;
+    try {
+      var st = document.createElement("style"); st.textContent = "@keyframes clPulse{0%,100%{transform:scale(1)}20%{transform:scale(1.35) rotate(-12deg)}40%{transform:scale(1.2) rotate(10deg)}60%{transform:scale(1.3) rotate(-6deg)}}.clPulse{animation:clPulse 1s ease-in-out 3}" +
+        "@keyframes clRouge{0%,100%{box-shadow:0 0 0 0 rgba(255,82,82,.8)}50%{box-shadow:0 0 0 6px rgba(255,82,82,0)}}.clVif{animation:clRouge 1.4s infinite}" +
+        "#clBandeau{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:9999;max-width:92vw;width:460px;background:#1f2a44;color:#fff;border:1px solid #ff8a50;border-radius:12px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5);cursor:pointer;display:none}";
+      document.head.appendChild(st);
+      var b = document.createElement("button"); b.id = "btnAResoudre"; b.setAttribute("aria-label", "À résoudre"); b.title = "À résoudre (opérations en cours)"; b.style.position = "relative";
+      b.innerHTML = "📋<span id='nbAR' style='display:none;position:absolute;top:0;right:-6px;background:#e65100;color:#fff;border-radius:9px;font-size:10px;font-weight:700;padding:1px 5px;line-height:14px;white-space:nowrap'></span>";
+      $("btnNotifs").parentNode.insertBefore(b, $("btnNotifs"));
+      $("btnNotifs").title = "Notifications reçues"; $("btnNotifs").setAttribute("aria-label", "Notifications reçues");
+      b.onclick = function () { AIDE.ctx = "notifs"; CLOCHE.onglet = "resoudre"; afficherNotifs(); };
+      var bd = document.createElement("div"); bd.id = "clBandeau"; document.body.appendChild(bd);
+    } catch (e) {}
+  }
+  function clocheVu() { try { return +localStorage.getItem("notifsVu") || 0; } catch (e) { return 0; } }
+  function clocheSon() {
+    try { var C = window.AudioContext || window.webkitAudioContext; if (!C) return; var ac = CL2.ac || (CL2.ac = new C()), t = ac.currentTime;
+      [880, 1320].forEach(function (f, i) { var o = ac.createOscillator(), g = ac.createGain(); o.type = "sine"; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + i * 0.16); g.gain.exponentialRampToValueAtTime(0.15, t + i * 0.16 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.16 + 0.15); o.connect(g); g.connect(ac.destination); o.start(t + i * 0.16); o.stop(t + i * 0.16 + 0.16); }); } catch (e) {}
+  }
+  function clocheBandeau(d) {
+    var bd = $("clBandeau"); if (!bd || !d) return;
+    bd.innerHTML = "<b>🔔 " + esc(d.titre || "Nouvelle notification") + "</b>" + (d.texte ? "<div style='font-size:13px;opacity:.85;margin-top:3px'>" + esc(String(d.texte).substring(0, 160)) + "</div>" : "");
+    bd.style.display = "block"; clearTimeout(CL2.tB); CL2.tB = setTimeout(function () { bd.style.display = "none"; }, 5000);
+    bd.onclick = function () { bd.style.display = "none"; if (d.vue) ouvrirDepuisNotif({ vue: d.vue, id: d.id }); else { CLOCHE.onglet = "recues"; afficherNotifs(); } };
+  }
   function majCloche() {
-    var n = 0; try { n = aResoudre().length; } catch (e) {}
-    $("nbNotifs").textContent = n > 99 ? "99+" : String(n); $("nbNotifs").style.display = n ? "" : "none";
-    return Promise.resolve(n);
+    clocheBoutons();
+    var A = []; try { A = aResoudre(); } catch (e) {}
+    var n = A.length, nm = A.filter(function (x) { return x.moi; }).length, ar = $("nbAR");
+    if (ar) { ar.textContent = (n > 99 ? "99+" : String(n)) + (nm ? " · 👉" + nm : ""); ar.style.display = n ? "" : "none"; }
+    return lire("notifs").then(function (L) {
+      var vu = clocheVu(), nl = (L || []).filter(function (x) { return !x.lu && (x.recu || 0) > vu; }).length;
+      $("nbNotifs").textContent = nl > 99 ? "99+" : String(nl); $("nbNotifs").style.display = nl ? "" : "none";
+      $("nbNotifs").classList.toggle("clVif", nl > 0);
+      if (CL2.nonLues >= 0 && nl > CL2.nonLues) {   // nouvelle(s) notification(s)
+        var bt = $("btnNotifs"); bt.classList.remove("clPulse"); void bt.offsetWidth; bt.classList.add("clPulse");
+        if (!document.hidden) { clocheSon(); if (!CL2.bandeauFait) clocheBandeau((L || [])[0]); }
+      }
+      CL2.bandeauFait = false; CL2.nonLues = nl;
+      return n;
+    }, function () { return n; });
   }
   function marquerNotifLue(d) {
     lire("notifs").then(function (L) {
@@ -6515,7 +6572,7 @@
       var A = aResoudre(), nm = A.filter(function (x) { return x.moi; }).length;
       var ong = "<div class='onglets' style='margin-top:8px'><button data-cl='resoudre' class='" + (CLOCHE.onglet === "resoudre" ? "actif" : "") + "'>À résoudre (" + A.length + (nm ? " · 👉 " + nm : "") + ")</button><button data-cl='recues' class='" + (CLOCHE.onglet === "recues" ? "actif" : "") + "'>Reçues</button></div>";
       if (CLOCHE.onglet === "resoudre") {
-        $("vueListe").innerHTML = "<div class='carte pleine'><h3>🔔 Notifications</h3>" + ong + "<div class='info'>Opérations en cours (données du téléphone) : une ligne disparaît quand l'opération est close. 👉 = action attendue de vous.</div></div>" +
+        $("vueListe").innerHTML = "<div class='carte pleine'><h3>📋 À résoudre</h3>" + ong + "<div class='info'>Opérations en cours (données du téléphone) : une ligne disparaît quand l'opération est close. 👉 = action attendue de vous.</div></div>" +
           (function () {
             var GR = groupesNotifs(A), IT = CLOCHE.items = [];
             function carteN(x, retrait) { IT.push(x); var i = IT.length - 1;
@@ -6549,7 +6606,8 @@
         Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-cl]"), function (b) { b.onclick = function () { CLOCHE.onglet = b.getAttribute("data-cl"); afficherNotifs(); }; });
         return;
       }
-      $("vueListe").innerHTML = "<div class='carte pleine'><h3>🔔 Notifications</h3>" + ong + "<div class='info'>Reçues sur cet appareil (30 derniers jours). Touchez pour ouvrir l'opération.</div>" +
+      try { localStorage.setItem("notifsVu", String(Date.now())); } catch (eV) {} setTimeout(majCloche, 50);
+      $("vueListe").innerHTML = "<div class='carte pleine'><h3>🔔 Notifications reçues</h3>" + ong + "<div class='info'>Reçues sur cet appareil (30 derniers jours). Touchez pour ouvrir l'opération. ● = pas encore ouverte.</div>" +
         (L.some(function (x) { return !x.lu; }) ? "<button class='bouton second' id='ntTout'>✓ Tout marquer comme lu</button>" : "") + "</div>" +
         (L.map(function (x, i) {
           return "<div class='carte' data-nt='" + i + "' style='cursor:pointer" + (x.lu ? ";opacity:.6" : ";border-color:var(--cuivre)") + "'><div class='ligne' style='justify-content:space-between'><b>" + (x.lu ? "" : "● ") + esc(x.titre) + "</b>" +
@@ -7235,7 +7293,8 @@
   afficherNotifs = NAV_FN.afficherNotifs;
   afficherAudit = NAV_FN.afficherAudit; afficherControles = NAV_FN.afficherControles; afficherProjets = NAV_FN.afficherProjets; ficheProjet = NAV_FN.ficheProjet; afficherAtelier = NAV_FN.afficherAtelier;
 
-  $("btnNotifs").onclick = function () { AIDE.ctx = "notifs"; afficherNotifs(); };
+  $("btnNotifs").onclick = function () { AIDE.ctx = "notifs"; CLOCHE.onglet = "recues"; afficherNotifs(); };
+  clocheBoutons();
   $("btnAide").onclick = function () { afficherAide($("vueAccueil").style.display === "block" ? "" : AIDE.ctx); };
   if ($("btnAccueil")) $("btnAccueil").onclick = function () { montrer("vueAccueil"); };
   $("btnRetour").onclick = function () {
