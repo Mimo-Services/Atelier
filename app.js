@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 QF";
+  var VERSION_APP = "2026-12-07 QG";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1453,16 +1453,16 @@
     }
     var HIST = null; function hist() { if (!HIST) { try { HIST = JSON.parse(localStorage.getItem("acHist") || "{}"); } catch (e) { HIST = {}; } } return HIST; }
     function memoriser(id, v) { v = String(v || "").trim(); if (!id || v.length < 2 || v.length > 120) return; var H = hist(), L = (H[id] || []).filter(function (x) { return x !== v; }); L.unshift(v); H[id] = L.slice(0, 60); try { localStorage.setItem("acHist", JSON.stringify(H)); } catch (e) {} }
-    function boite(w, inp, valeurs, choisi, tout) {
+    function boite(w, inp, valeurs, choisi, tout, liste) {
       var box = document.createElement("div"); box.className = "acBox"; w.appendChild(box);
       var items = [], sel = -1;
       function cacher() { box.style.display = "none"; sel = -1; }
       function montrer() {
         var q = norm(inp.value.trim()), L = valeurs();
-        if (!q && !tout) { cacher(); return; }
+        if (!q && !tout && !liste) { cacher(); return; }
         items = (q ? L.filter(function (n) { return norm(n.t).indexOf(q) >= 0; }) : L.slice())
           .sort(function (a, b) { if (!q) return 0; var x = norm(a.t), y = norm(b.t), ra = x.indexOf(q) === 0 ? 0 : x.indexOf(" " + q) >= 0 ? 1 : 2, rb = y.indexOf(q) === 0 ? 0 : y.indexOf(" " + q) >= 0 ? 1 : 2; return ra - rb; });
-        if (!tout) items = items.slice(0, 8);
+        if (!tout && !liste) items = items.slice(0, 8);
         if (!items.length || (!tout && items.length === 1 && norm(items[0].t) === q)) { cacher(); return; }
         box.innerHTML = items.map(function (n, i) { var k = q ? norm(n.t).indexOf(q) : -1; return "<div class='acIt" + (n.vide ? " vide" : "") + "' data-i='" + i + "'>" + (k < 0 ? esc(n.t) : esc(n.t.substring(0, k)) + "<b>" + esc(n.t.substring(k, k + q.length)) + "</b>" + esc(n.t.substring(k + q.length))) + "</div>"; }).join("");
         box.style.display = "block"; sel = -1;
@@ -1473,6 +1473,7 @@
       box.addEventListener("touchmove", function () { box._glisse = true; });
       inp.addEventListener("input", function (e) { if (e.isTrusted !== false) montrer(); });
       inp.addEventListener("focus", montrer);
+      inp.addEventListener("click", function () { if (box.style.display !== "block") montrer(); });
       inp.addEventListener("blur", function () { setTimeout(cacher, 180); });
       inp.addEventListener("keydown", function (e) {
         if (box.style.display !== "block") return;
@@ -1489,13 +1490,14 @@
       if (exclu(inp)) return;
       inp.setAttribute("autocomplete", "off");
       var id = inp.id, w = envelopper(inp);
+      if (dlId) { inp.classList.add("acSel"); inp.style.cursor = "text"; }   // ▾ : la liste complète s'ouvre au toucher, la saisie filtre
       boite(w, inp, function () {
         var L = [];
         if (dlId) { var dl = document.getElementById(dlId); if (dl) L = Array.prototype.map.call(dl.options, function (o) { return o.value; }); }
         else if (AC_SRC[id]) { try { L = AC_SRC[id]() || []; } catch (e) { L = []; } }
         if (!L.length) L = hist()[id] || [];
         var vu = {}; return L.filter(function (x) { x = String(x || "").trim(); if (!x || vu[norm(x)]) return false; vu[norm(x)] = 1; return true; }).map(function (x) { return { t: String(x).trim() }; });
-      }, function (it) { inp.value = it.t; inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); });
+      }, function (it) { inp.value = it.t; inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); }, false, !!dlId);
       if (!dlId) inp.addEventListener("change", function () { if (!AC_SRC[id]) memoriser(id, inp.value); });
     }
     // Liste de choix longue : champ de recherche à la place (la liste d'origine reste dans la page, cachée, et garde la valeur).
