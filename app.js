@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 PU";
+  var VERSION_APP = "2026-12-07 PV";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1449,17 +1449,47 @@
     if (VG[id]) { vgImg(el, VG[id]); return; }
     lire("vg:" + id).then(function (v) {
       if (v) { VG[id] = v; vgImg(el, v); return; }
-      if (VG[id] === "" || !S.url || !navigator.onLine || VGq.some(function (q) { return q.id === id; })) return;
+      if (VGcVu[id] || !S.url || !navigator.onLine || VGq.some(function (q) { return q.id === id; })) return;
       VGq.push({ s: k[0], no: k[1], id: id }); clearTimeout(VGt); VGt = setTimeout(vgEnvoyer, 250);
     }, function () {});
   }
+  function vgPartout(id, v) { vgPoser(id, v); Array.prototype.forEach.call(document.querySelectorAll("[data-vg$='|" + id + "']"), function (el) { vgImg(el, v); }); }
   function vgEnvoyer() {
     var lot = VGq.splice(0, 30); if (!lot.length) return;
     api({ api: "vignettes", items: JSON.stringify(lot) }, 90000).then(function (r) {
-      Object.keys(r.v || {}).forEach(function (id) { vgPoser(id, r.v[id]);
-        if (r.v[id]) Array.prototype.forEach.call(document.querySelectorAll("[data-vg$='|" + id + "']"), function (el) { vgImg(el, r.v[id]); }); });
+      lot.forEach(function (it) { var v = (r.v || {})[it.id]; if (v) vgPartout(it.id, v); else vgClient(it); });   // pas de miniature Drive : fabriquée ici
       if (VGq.length) vgEnvoyer();
-    }, function () { if (VGq.length) setTimeout(vgEnvoyer, 2000); });
+    }, function () { lot.forEach(vgClient); if (VGq.length) setTimeout(vgEnvoyer, 2000); });
+  }
+  // Miniature fabriquée sur l'appareil à partir de la pièce elle-même (photo réduite, ou 1re page du PDF) : 2 à la fois.
+  var VGc = [], VGcN = 0, VGcVu = {};
+  function vgClient(it) { if (VGcVu[it.id]) return; VGcVu[it.id] = 1; VGc.push(it); vgClientSuite(); }
+  function vgClientSuite() {
+    while (VGcN < 2 && VGc.length) (function (it) {
+      VGcN++;
+      var fin = function () { VGcN--; vgClientSuite(); };
+      var blobP = PIECES[it.id] ? Promise.resolve(PIECES[it.id]) : api({ api: it.s === "cb" ? "cbPiece" : it.s === "pm" ? "pmPiece" : "finPiece", no: it.no, id: it.id }, 120000).then(function (r) {
+        var bin = atob(r.data), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        return (PIECES[it.id] = new Blob([u], { type: r.mime || "application/octet-stream" }));
+      });
+      blobP.then(vgDepuisBlob).then(function (v) { if (v) vgPartout(it.id, v); }).catch(function () {}).then(fin);
+    })(VGc.shift());
+  }
+  function vgDepuisBlob(b) {
+    if (/pdf/.test(b.type)) return b.arrayBuffer().then(function (buf) { return vgPdf(new Uint8Array(buf)); });
+    if (!/^image\//.test(b.type)) return Promise.resolve("");
+    return new Promise(function (ok) { var url = URL.createObjectURL(b), im = new Image();
+      im.onload = function () { var k = Math.min(1, 220 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.7)); };
+      im.onerror = function () { URL.revokeObjectURL(url); ok(""); }; im.src = url; });
+  }
+  function vgPdf(u) {
+    return pdfjsCharger().then(function (lib) { return lib.getDocument({ data: u }).promise; }).then(function (doc) { return doc.getPage(1); }).then(function (pg) {
+      var v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 220 / Math.max(v0.width, v0.height) }), c = document.createElement("canvas");
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      var cx = c.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, c.width, c.height);
+      return pg.render({ canvasContext: cx, viewport: vp }).promise.then(function () { return c.toDataURL("image/jpeg", 0.7); });
+    });
   }
   function vgScan() {
     Array.prototype.forEach.call(document.querySelectorAll("[data-vg]:not([data-vgv])"), function (el) { el.setAttribute("data-vgv", "1"); if (VGobs) VGobs.observe(el); else vgDemander(el); });
@@ -1481,14 +1511,8 @@
     if (f._vg) { vgImg(el, f._vg); return; }
     if (/^image\//.test(f.type || "")) { f._vg = "data:" + f.type + ";base64," + f.data; vgImg(el, f._vg); return; }
     if (!/pdf/.test(f.type || "")) return;
-    pdfjsCharger().then(function (lib) {
-      var bin = atob(f.data), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-      return lib.getDocument({ data: u }).promise.then(function (doc) { return doc.getPage(1); }).then(function (pg) {
-        var v0 = pg.getViewport({ scale: 1 }), k = 220 / Math.max(v0.width, v0.height), vp = pg.getViewport({ scale: k }), c = document.createElement("canvas");
-        c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-        return pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise.then(function () { f._vg = c.toDataURL("image/jpeg", 0.7); vgImg(el, f._vg); });
-      });
-    }).catch(function () {});
+    var bin = atob(f.data), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    vgPdf(u).then(function (v) { f._vg = v; vgImg(el, v); }).catch(function () {});
   }
   function voirPiece(no, p, cible, apiNom) {
     var aff = function (o) {
