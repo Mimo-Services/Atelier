@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 QG";
+  var VERSION_APP = "2026-12-07 QH";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -364,6 +364,7 @@
     else if (id === "atelier") afficherAtelier();
     else if (id === "projets") afficherProjets();
     else if (id === "controles") afficherControles();
+    else if (id === "compta") afficherCompta();
     else if (id === "avancement") afficherAvancement();
     else if (id === "planif") { if (modePC()) afficherPlanifPC(); else afficherPlanif(); }
     else if (id === "attente") afficherListe("attente");
@@ -623,6 +624,7 @@
     if (droitTreso()) tuile("treso", "🏦", "Trésorerie", S.formulaires.droits.validation === "Walid" || S.formulaires.droits.validation === "DG" ? "Tous les comptes" : "Vos comptes", { cls: "large" });
     if (droitRep()) tuile("repartition", "📊", "Répartition", "Recouvrements, commissions", { cls: "large" });
     if (droitProjets()) tuile("projets", "🏗️", "Projets", "Coûts, amortissement, suivi", { cls: "large" });
+    if (droitCompta()) { var nCo = comptaNb(); tuile("compta", "📒", "Comptabilité", "Exports du mois, quittances", nCo ? { badge: nCo, bcls: "orange", cls: "large" } : { cls: "large" }); }
     if (droitCtrl()) { var nCt = CTL.r && CTL.r.total || 0; tuile("controles", "🛡️", "Contrôles", "Anomalies, audits, état", nCt ? { badge: nCt, bcls: "rouge", cls: "large" } : { cls: "large" }); }
     if (droitMis()) {
       var nM = misNbBadge();
@@ -1397,7 +1399,7 @@
     var nouv = S.file.filter(function (x) { return x.type === "fin" && x.op === "creer"; });
     var h = "<div class='carte'><h3>💰 Finances</h3><div class='info'>" + esc(F.agent) + (F.role ? " · valideur " + esc(F.role) : F.comptable ? " · comptable (lecture)" : "") + " · données du " + dateCourte(F.recu || F.genere) + "</div>" +
       "<div class='ligne'><button class='bouton' id='fnNouv'>➕ Nouvelle demande</button><button class='bouton second' id='fnFour'>🏭 Fournisseurs</button><button class='bouton second' id='fnUsg'>📁 Achats par projet</button></div>" +
-      (F.role || F.comptable ? "<div class='ligne'><button class='bouton second' id='fnSol'>📊 Soldes</button><button class='bouton second' id='fnIc'>🔁 Inter-sociétés</button><button class='bouton second' id='fnExp'>📤 Export du mois</button></div>" : "") +
+      (F.role || F.comptable ? "<div class='ligne'><button class='bouton second' id='fnSol'>📊 Soldes</button><button class='bouton second' id='fnIc'>🔁 Inter-sociétés</button></div>" : "") +
       (F.suiviAchat || F.comptable ? "<button class='bouton second' id='fnAch'>📦 Suivi des achats (" + ((F.achat && F.achat.ouverts) || []).length + ")</button>" : "") +
       "<div class='onglets' style='margin-top:10px'>" + [["traiter", "À traiter (" + finNbOuvertes() + (finNbATraiter() ? " · 👉 " + finNbATraiter() : "") + ")"], ["miennes", "Mes demandes"]].concat(F.role || F.comptable ? [["toutes", "Toutes"]] : [])
         .map(function (o) { return "<button data-f='" + o[0] + "' class='" + (FIN.filtre === o[0] ? "actif" : "") + "' style='border-radius:10px;border-bottom:1px solid var(--bord)'>" + o[1] + "</button>"; }).join("") + "</div>" +
@@ -2714,6 +2716,81 @@
       }
       if (confirm("✅ " + r.titre + " : " + r.message + "\nOuvrir aussi le classeur dans Google Drive ?")) window.open(r.url, "_blank");
     }, function (e) { $("titre").textContent = "Finances"; alert("⛔ Export : " + e.message); });
+  }
+
+  /* ---------- 📒 Comptabilité (comptable, Walid, DG) : export du mois par société, totaux TVA, pièces fiscales jusqu'à la clôture ---------- */
+  var CPT = { r: null, ouv: {} };
+  function droitCompta() { var d = S.agent && S.formulaires && S.formulaires.droits; return !!(d && (d.comptable || d.validation === "DG" || d.validation === "Walid")); }
+  function comptaNb() { return CPT.r ? (CPT.r.exports || []).filter(function (x) { return x.statut !== "Clôturé"; }).length : 0; }
+  function afficherCompta(cle) {
+    $("titre").textContent = "Comptabilité"; S.navActif = "compta";
+    if (CPT.r) rendreCompta(CPT.r, cle); else { $("vueListe").innerHTML = "<div class='carte'><p class='info'>⏳ Chargement…</p></div>"; montrer("vueListe"); }
+    api({ api: "compta" }, 120000).then(function (r) { CPT.r = r; ecrire("compta", r).catch(function () {}); if (S.navActif === "compta") rendreCompta(r, cle); },
+      function (e) { if (!CPT.r) lire("compta").then(function (c) { if (c) { CPT.r = c; rendreCompta(c, cle); } else $("vueListe").innerHTML = "<div class='carte'><p class='info'>⛔ " + esc(e.message) + "</p></div>"; }); });
+  }
+  function rendreCompta(r, cle) {
+    var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, mo = function (m) { var M = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"], p = String(m).split("-"); return M[+p[1] - 1] + " " + p[0]; };
+    var dir = r.role === "DG" || r.role === "Comptable" || r.role === "Walid";
+    var att = (r.societes || []).map(function (s) { var A = (r.audits || {})[s] || []; return "<div>" + esc(s) + " : " + A.map(function (a) { var ok = a.au >= r.dernierJour; return (ok ? "✅ " : "⏳ ") + esc(a.compte) + " audité jusqu'au " + (a.au ? fr(a.au) : "—"); }).join(" · ") + "</div>"; }).join("");
+    var h = "<div class='carte pleine'><h3>📒 Comptabilité</h3><div class='info'>Export de chaque mois par société, généré automatiquement dès que l'audit des comptes de recouvrement GNF couvre tout le mois (audits du 10, du 20 et du 1er). Clôture quand toutes les pièces fiscales sont déposées.</div>" +
+      "<div class='info' style='margin-top:6px'><b>Audit pour " + esc(mo(r.moisPrec)) + "</b> (jusqu'au " + fr(r.dernierJour) + ")" + att + "</div>" +
+      "<div class='ligne' style='flex-wrap:wrap;gap:6px;margin-top:6px'>" + (dir ? "<button class='bouton second' id='cpGen' style='width:auto;flex:0 0 auto;margin:0'>🔄 Générer / régénérer un mois</button>" : "") +
+      "<button class='bouton second' id='cpExp' style='width:auto;flex:0 0 auto;margin:0'>📤 Export Finances détaillé</button></div></div>";
+    var E = r.exports || [];
+    if (!E.length) h += "<div class='carte'><p class='info'>Aucun export pour l'instant. Il sera créé dès que l'audit de " + esc(mo(r.moisPrec)) + " sera terminé.</p></div>";
+    E.forEach(function (x, i) {
+      var k = x.mois + "|" + x.societe, T = x.totaux || {}, o = CPT.ouv[k] !== undefined ? CPT.ouv[k] : (cle ? cle === k : x.statut !== "Clôturé");
+      var coul = x.statut === "Clôturé" ? "#2e7d32" : x.statut === "Prêt" ? "#e65100" : "#888";
+      h += "<div class='carte pleine' style='border-left:4px solid " + coul + "'><div data-cpo='" + esc(k) + "' style='cursor:pointer' class='ligne'><b style='flex:1'>" + (o ? "▼ " : "▶ ") + esc(x.societe) + " · " + esc(mo(x.mois)) + "</b><b style='flex:0;white-space:nowrap;color:" + coul + "'>" + esc(x.statut || "") + (x.statut === "Prêt" ? " · " + (x.manquantes || []).length + " pièce(s) à déposer" : "") + "</b></div>";
+      if (o) {
+        if (x.genere) h += "<table class='tab' style='width:100%;margin:8px 0'>" +
+          "<tr><td>Chiffre d'affaires HT (" + (T.nbRec || 0) + " recouvrement(s))</td><td style='text-align:right'><b>" + gnf(T.caHT || 0) + "</b></td></tr>" +
+          "<tr><td>TVA collectée</td><td style='text-align:right'>" + gnf(T.tvaCollectee || 0) + "</td></tr>" +
+          ((T.precompte || 0) ? "<tr><td>dont précompte TVA (retenu par l'administration)</td><td style='text-align:right'>" + gnf(T.precompte) + "</td></tr>" : "") +
+          "<tr><td>Charges HT (" + (T.nbCh || 0) + " achat(s) justifié(s))</td><td style='text-align:right'><b>" + gnf(T.chHT || 0) + "</b></td></tr>" +
+          "<tr><td>TVA déductible</td><td style='text-align:right'>" + gnf(T.tvaDeductible || 0) + "</td></tr>" +
+          "<tr><td><b>TVA nette</b></td><td style='text-align:right'><b>" + gnf(T.tvaNette || 0) + " GNF</b></td></tr>" + (T.horsGnf ? "<tr><td colspan='2' class='info'>" + T.horsGnf + " recouvrement(s) hors GNF listé(s) à part (hors total).</td></tr>" : "") + "</table>" +
+          "<div class='ligne' style='flex-wrap:wrap;gap:6px'>" + (x.ca ? "<a class='bouton second' style='width:auto;flex:0 0 auto;margin:0;text-decoration:none' target='_blank' rel='noopener' href='" + esc(x.ca) + "'>📈 Chiffre d'affaires</a>" : "") +
+          (x.charges ? "<a class='bouton second' style='width:auto;flex:0 0 auto;margin:0;text-decoration:none' target='_blank' rel='noopener' href='" + esc(x.charges) + "'>🧾 Charges</a>" : "") +
+          (x.dossier ? "<a class='bouton second' style='width:auto;flex:0 0 auto;margin:0;text-decoration:none' target='_blank' rel='noopener' href='" + esc(x.dossier) + "'>📁 Dossier</a>" : "") + "</div>" +
+          "<div class='info'>Généré le " + dateCourte(x.genere) + (x.cloture ? " · clôturé le " + dateCourte(x.cloture) + (x.cloturePar ? " par " + esc(x.cloturePar) : "") : "") + "</div>";
+        else h += "<div class='info' style='margin:6px 0'>⏳ En attente de l'audit des comptes de recouvrement jusqu'à la fin du mois.</div>";
+        if (x.genere) {
+          h += "<h3 style='margin-top:10px'>📎 Pièces fiscales</h3>" + (r.pieces || []).map(function (p) {
+            var L = (x.pieces || {})[p[0]] || [];
+            return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between'><span>" + (L.length ? "✅ " : "⬜ ") + "<b>" + esc(p[1]) + "</b></span></div>" +
+              (L.length ? "<div class='info' style='margin:2px 0'>" + L.map(function (f, j) { return "<a href='" + esc(f.url) + "' target='_blank' rel='noopener'>" + esc(f.nom || "fichier") + "</a>" + (f.auto ? " (relevé d'audit)" : f.par ? " · " + esc(f.par) : "") + (dir && x.statut !== "Clôturé" ? " <button class='lien' data-cpr='" + i + "|" + p[0] + "|" + j + "'>retirer</button>" : ""); }).join("<br>") + "</div>" : "") + "</div>";
+          }).join("");
+          if (x.statut !== "Clôturé") h += "<div class='carte' style='margin-top:8px'><b>Déposer une pièce</b><div class='info'>Cochez ce que couvre le fichier (une quittance peut couvrir RTS et VF).</div>" +
+            "<div style='display:flex;flex-wrap:wrap;gap:4px 12px;margin:6px 0'>" + (r.pieces || []).map(function (p) { return "<label style='font-weight:400'><input type='checkbox' class='cpT" + i + "' value='" + p[0] + "' style='width:auto'" + ((x.manquantes || []).indexOf(p[0]) >= 0 ? "" : "") + "> " + esc(p[1]) + "</label>"; }).join("") + "</div>" +
+            champFichiers("cpF" + i) + "<button class='bouton' data-cpd='" + i + "' style='margin-top:6px'>📤 Déposer</button><div class='info' id='cpM" + i + "'></div></div>";
+        }
+        if ((x.historique || []).length) h += "<details><summary class='info' style='cursor:pointer'>Historique</summary><div class='info'>" + x.historique.slice().reverse().map(function (k2) { return dateCourte(k2.q) + " · " + esc(k2.a) + " · " + esc(k2.act); }).join("<br>") + "</div></details>";
+      }
+      h += "</div>";
+    });
+    $("vueListe").innerHTML = h; montrer("vueListe");
+    E.forEach(function (x, i) { if ($("cpF" + i + "Ph")) lierFichiers("cpF" + i); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cpo]"), function (el) { el.onclick = function () { var k = el.getAttribute("data-cpo"), x = E.filter(function (z) { return z.mois + "|" + z.societe === k; })[0];
+      var cur = CPT.ouv[k] !== undefined ? CPT.ouv[k] : (cle ? cle === k : x.statut !== "Clôturé"); CPT.ouv[k] = !cur; rendreCompta(r); }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cpd]"), function (b) { b.onclick = function () {
+      var i = +b.getAttribute("data-cpd"), x = E[i], types = Array.prototype.filter.call(document.querySelectorAll(".cpT" + i), function (c) { return c.checked; }).map(function (c) { return c.value; }), F = FICH["cpF" + i] || [];
+      if (!types.length) { $("cpM" + i).textContent = "⛔ Cochez le type de pièce."; return; }
+      if (!F.length) { $("cpM" + i).textContent = "⛔ Joignez le fichier (photo ou PDF)."; return; }
+      b.disabled = true; b.textContent = "⏳ Envoi…";
+      api({ api: "compta", op: "deposer", donnees: JSON.stringify({ mois: x.mois, societe: x.societe, types: types, fichiers: F }) }, 180000).then(function (rr) { alert("✅ " + rr.titre + "\n" + (rr.message || "")); CPT.ouv[x.mois + "|" + x.societe] = true; afficherCompta(); },
+        function (e) { b.disabled = false; b.textContent = "📤 Déposer"; alert("⛔ " + e.message); });
+    }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cpr]"), function (b) { b.onclick = function () { var k = b.getAttribute("data-cpr").split("|"), x = E[+k[0]];
+      if (!confirm("Retirer cette pièce ?")) return;
+      api({ api: "compta", op: "retirer", donnees: JSON.stringify({ mois: x.mois, societe: x.societe, type: k[1], index: +k[2] }) }, 60000).then(function () { afficherCompta(); }, function (e) { alert("⛔ " + e.message); }); }; });
+    if ($("cpGen")) $("cpGen").onclick = function () {
+      var m = prompt("Mois à générer (AAAA-MM) :", r.moisPrec); if (!m) return; m = m.trim(); if (!/^\d{4}-\d{2}$/.test(m)) { alert("Format AAAA-MM."); return; }
+      var so = prompt("Société (AB, M2S ou vide = les deux) :", ""); if (so === null) return;
+      this.disabled = true; this.textContent = "⏳ Génération…";
+      api({ api: "compta", op: "generer", donnees: JSON.stringify({ mois: m, societe: so.trim().toUpperCase() }) }, 300000).then(function (rr) { alert("✅ " + rr.titre + "\n" + rr.message); afficherCompta(); }, function (e) { alert("⛔ " + e.message); afficherCompta(); });
+    };
+    $("cpExp").onclick = function () { (S.fin ? Promise.resolve() : rafraichirFin()).then(exporterFin, function () { exporterFin(); }); };
   }
 
   // Suivi des achats (DG / WALID) : tracking, livraison, statut, entrée en stock → ligne SUIVI ACHAT dans Base.
@@ -4396,7 +4473,7 @@
       C = fourGroupes(C).G[raison] || [];
       var so = 0, fa = 0, pa = 0; C.forEach(function (f) { so += f.solde || 0; fa += f.facture || 0; pa += f.paye || 0; });
       var h = "<div class='carte'><h3>" + (k.type === "Prestataire" ? "🛠️ " : "🏭 ") + esc(raison) + "</h3><div class='info'>" +
-        [k.type || "Fournisseur", k.article ? "catégorie " + k.article : "", k.tva ? "assujetti TVA 18 %" : "non assujetti TVA", k.tel ? "☎ " + k.tel : "", k.nif ? "NIF " + k.nif : "", k.rib ? "RIB " + k.rib : ""].filter(String).map(esc).join(" · ") + (msg ? " · " + esc(msg) : "") + "</div>" +
+        [k.type || "Fournisseur", k.article ? "catégorie " + k.article : "", k.tva ? "assujetti TVA 18 %" : "non assujetti TVA", k.tel ? "☎ " + k.tel : "", k.nif ? "NIF " + k.nif : "", k.cleTva ? "clé TVA " + k.cleTva : "", k.rib ? "RIB " + k.rib : ""].filter(String).map(esc).join(" · ") + (msg ? " · " + esc(msg) : "") + "</div>" +
         "<table><tr><td>Facturé (tous comptes)</td><td class='v'>" + gnf(fa) + " GNF</td></tr><tr><td>Payé</td><td class='v'>" + gnf(pa) + " GNF</td></tr><tr><td><b>" + (so >= 0 ? "Reste dû" : "Avance chez lui") + "</b></td><td class='v'><b style='color:" + (so > 0 ? "#c62828" : "#1565c0") + "'>" + gnf(Math.abs(so)) + " GNF</b></td></tr></table>" +
         "<div class='ligne'><button class='bouton' id='fmCpt'>➕ Nouveau compte</button><button class='bouton second' id='fmMod'>✏️ Modifier le fournisseur</button><button class='bouton second' id='fmDem'>➕ Demande</button></div></div>" +
         "<div class='carte'><h3>Comptes (" + C.length + ")</h3>" + (C.map(function (f) {
@@ -4446,13 +4523,13 @@
       "<div class='ligne'><div><label>Type</label><select id='cfT'>" + opt(["Fournisseur", "Prestataire"], k.type || "Fournisseur") + "</select></div>" +
       "<div><label>Assujetti à la TVA 18 %</label><select id='cfV'>" + opt(["Non", "Oui"], k.tva ? "Oui" : "Non") + "</select></div></div>" +
       "<label>Catégorie de dépense habituelle</label><select id='cfA'>" + opt(C0, k.article || "", "— aucune —") + "</select>" +
-      "<div class='ligne'><div><label>Téléphone</label><input id='cfTe' value='" + esc(k.tel || "") + "'></div><div><label>NIF</label><input id='cfN' value='" + esc(k.nif || "") + "'></div></div>" +
+      "<div class='ligne'><div><label>Téléphone</label><input id='cfTe' value='" + esc(k.tel || "") + "'></div><div><label>NIF</label><input id='cfN' value='" + esc(k.nif || "") + "'></div><div><label>Clé TVA</label><input id='cfK' value='" + esc(k.cleTva || "") + "'></div></div>" +
       "<label>RIB / compte bancaire</label><input id='cfRi' value='" + esc(k.rib || "") + "'>" +
       "<div class='info'>" + (nouveau ? "Le fournisseur est créé avec ce premier compte (société + projet). D'autres comptes s'ajoutent ensuite depuis sa fiche." : "Ces informations s'appliquent à tous ses comptes.") + "</div>" +
       "<button class='bouton' id='cfEnv'>" + (nouveau ? "Créer le fournisseur" : "Enregistrer") + "</button><div class='info' id='cfM'></div></div>";
     montrer("vueListe");
     $("cfEnv").onclick = function () {
-      var d = { type: $("cfT").value, tva: $("cfV").value === "Oui", article: $("cfA").value, tel: $("cfTe").value.trim(), nif: $("cfN").value.trim(), rib: $("cfRi").value.trim() };
+      var d = { type: $("cfT").value, tva: $("cfV").value === "Oui", article: $("cfA").value, tel: $("cfTe").value.trim(), nif: $("cfN").value.trim(), cleTva: $("cfK").value.trim(), rib: $("cfRi").value.trim() };
       if (nouveau) {
         d.raison = $("cfR").value.replace(/\s+/g, " ").trim(); d.creer = true; d.general = true; d.societe = $("cfS").value; d.projet = $("cfP").value.replace(/\s+/g, " ").trim();
         d.nom = [d.raison, d.societe, d.projet].filter(String).join(" — ");
@@ -5502,6 +5579,7 @@
       afficherFinances(); return false;
     }
     if (d.vue === "rh" && droitRH()) { afficherRH(d.id); return true; }
+    if (d.vue === "compta" && droitCompta()) { afficherCompta(d.id); return true; }
     if (d.vue === "commercial" && droitCom()) { afficherCom(d.id); return true; }
     if (d.vue === "missions" && droitMis()) { afficherMis(d.id); return true; }
     if (d.vue === "stockval" && droitStockVal()) { afficherStockVal(d.id); return true; }
