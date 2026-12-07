@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 PT";
+  var VERSION_APP = "2026-12-07 PU";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1414,7 +1414,8 @@
       }).sort(function (a, b) { return (FIN.filtre === "traiter" ? (finATraiter(b) ? 1 : 0) - (finATraiter(a) ? 1 : 0) : 0) || b.date - a.date; });
       $("fnListe").innerHTML = L.map(function (d) {
         var att = finAttente(d.no).length, moiA = finATraiter(d);
-        return "<div class='carte" + (att ? " att" : "") + "' data-no='" + esc(d.no) + "' style='cursor:pointer'><div class='ligne' style='justify-content:space-between'><b>" + esc(d.no) + " · " + esc(libelleFin(d)) + "</b>" +
+        var pv = (d.pieces || []).concat(d.preuves || [])[0];
+        return "<div class='carte" + (att ? " att" : "") + "' data-no='" + esc(d.no) + "' style='cursor:pointer'>" + (pv ? "<div style='float:right;margin:0 0 4px 10px'>" + vgHtml("fin", d.no, pv, 52) + "</div>" : "") + "<div class='ligne' style='justify-content:space-between'><b>" + esc(d.no) + " · " + esc(libelleFin(d)) + "</b>" +
           "<b style='flex:0;white-space:nowrap'>" + gnf(d.montant) + " " + esc(d.devise) + "</b></div>" +
           "<div class='info'>" + esc(d.fournisseur || d.objet || d.compte || "") + (d.pourCompte ? " · <b>pour " + esc(d.pourCompte) + "</b>" : "") + " · " + esc(d.demandeur) + " · " + dateCourte(d.date) +
             (d.dateEffet && !(d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)") && (!d.execute || isoJour(d.dateEffet) !== isoJour(d.execute)) ? " · effet " + jourFr(d.dateEffet) : "") + "</div>" +
@@ -1436,6 +1437,59 @@
 
   // Pièce : image affichée, PDF ouvert ; gardée en mémoire le temps de la session.
   var PIECES = {};
+  /* 🖼️ Vignettes des pièces jointes : tout élément [data-vg="src|no|id"] reçoit l'aperçu (image ou 1re page de PDF), chargé quand il devient visible,
+     gardé sur l'appareil. src : fin (Finances), cb (billets), pm (missions prestataires). */
+  var VG = {}, VGq = [], VGt = null, VGscanT = null, VGobs = null;
+  function vgHtml(src, no, p, t) { t = t || 64;
+    return "<span class='vg' data-vg='" + esc(src) + "|" + esc(no) + "|" + esc(p.id) + "' style='width:" + t + "px;height:" + t + "px;font-size:" + Math.round(t / 2.6) + "px'>" + (p.type === "pdf" ? "📄" : "🖼️") + "</span>"; }
+  function vgImg(el, v) { if (v) { el.innerHTML = "<img src='" + v + "' alt=''>"; el.classList.add("vgOk"); } }
+  function vgPoser(id, v) { VG[id] = v; if (v) ecrire("vg:" + id, v).catch(function () {}); }
+  function vgDemander(el) {
+    var k = el.getAttribute("data-vg").split("|"), id = k[2]; if (!id) return;
+    if (VG[id]) { vgImg(el, VG[id]); return; }
+    lire("vg:" + id).then(function (v) {
+      if (v) { VG[id] = v; vgImg(el, v); return; }
+      if (VG[id] === "" || !S.url || !navigator.onLine || VGq.some(function (q) { return q.id === id; })) return;
+      VGq.push({ s: k[0], no: k[1], id: id }); clearTimeout(VGt); VGt = setTimeout(vgEnvoyer, 250);
+    }, function () {});
+  }
+  function vgEnvoyer() {
+    var lot = VGq.splice(0, 30); if (!lot.length) return;
+    api({ api: "vignettes", items: JSON.stringify(lot) }, 90000).then(function (r) {
+      Object.keys(r.v || {}).forEach(function (id) { vgPoser(id, r.v[id]);
+        if (r.v[id]) Array.prototype.forEach.call(document.querySelectorAll("[data-vg$='|" + id + "']"), function (el) { vgImg(el, r.v[id]); }); });
+      if (VGq.length) vgEnvoyer();
+    }, function () { if (VGq.length) setTimeout(vgEnvoyer, 2000); });
+  }
+  function vgScan() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-vg]:not([data-vgv])"), function (el) { el.setAttribute("data-vgv", "1"); if (VGobs) VGobs.observe(el); else vgDemander(el); });
+  }
+  try {
+    if ("IntersectionObserver" in window) VGobs = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { VGobs.unobserve(e.target); vgDemander(e.target); } }); }, { rootMargin: "300px" });
+    new MutationObserver(function () { clearTimeout(VGscanT); VGscanT = setTimeout(vgScan, 120); }).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (eVg) {}
+  // Fichiers choisis sur l'appareil (avant envoi) : image directe, PDF → 1re page (pdf.js chargé à la demande).
+  var PDFJS = null;
+  function pdfjsCharger() {
+    if (PDFJS) return PDFJS;
+    PDFJS = new Promise(function (ok, ko) { var sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+      sc.onload = function () { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; ok(window.pdfjsLib); } catch (e) { ko(e); } };
+      sc.onerror = function () { PDFJS = null; ko(new Error("pdf.js")); }; document.head.appendChild(sc); });
+    return PDFJS;
+  }
+  function vgLocal(f, el) {
+    if (f._vg) { vgImg(el, f._vg); return; }
+    if (/^image\//.test(f.type || "")) { f._vg = "data:" + f.type + ";base64," + f.data; vgImg(el, f._vg); return; }
+    if (!/pdf/.test(f.type || "")) return;
+    pdfjsCharger().then(function (lib) {
+      var bin = atob(f.data), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return lib.getDocument({ data: u }).promise.then(function (doc) { return doc.getPage(1); }).then(function (pg) {
+        var v0 = pg.getViewport({ scale: 1 }), k = 220 / Math.max(v0.width, v0.height), vp = pg.getViewport({ scale: k }), c = document.createElement("canvas");
+        c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        return pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise.then(function () { f._vg = c.toDataURL("image/jpeg", 0.7); vgImg(el, f._vg); });
+      });
+    }).catch(function () {});
+  }
   function voirPiece(no, p, cible, apiNom) {
     var aff = function (o) {
       var url = URL.createObjectURL(o);
@@ -1449,11 +1503,12 @@
       PIECES[p.id] = new Blob([u], { type: r.mime || (p.type === "pdf" ? "application/pdf" : "image/jpeg") }); cible.innerHTML = ""; aff(PIECES[p.id]);
     }, function (e) { cible.innerHTML = "<div class='info'>⛔ " + esc(e.message) + " (réseau nécessaire pour voir les pièces)</div>"; });
   }
-  function htmlPieces(d, liste, titre, k) {
+  function htmlPieces(d, liste, titre, k, src) {
     if (!liste.length) return "";
-    return "<div class='carte'><h3>" + titre + "</h3>" + liste.map(function (p, i) {
-      return "<button class='bouton second' data-p='" + k + i + "' style='display:inline-block;width:auto;padding:8px 12px;margin-right:6px'>" + (p.type === "pdf" ? "📄 " : "🖼️ ") + esc(p.nom.replace(d.no + " ", "")) + "</button>";
-    }).join("") + "<div id='pv" + k + "'></div></div>";
+    return "<div class='carte'><h3>" + titre + "</h3><div style='display:flex;flex-wrap:wrap;gap:8px'>" + liste.map(function (p, i) {
+      return "<button class='bouton second' data-p='" + k + i + "' style='display:inline-flex;flex-direction:column;align-items:center;gap:4px;width:auto;max-width:150px;padding:6px 8px;margin:0'>" + vgHtml(src || "fin", d.no, p, 96) +
+        "<span style='font-size:12px;word-break:break-all'>" + esc(p.nom.replace(d.no + " ", "")) + "</span></button>";
+    }).join("") + "</div><div id='pv" + k + "'></div></div>";
   }
   // 📁 Achats en utilisation directe, regroupés par projet / BDC / machine : demandes, montants, pièces (factures).
   var USG = { type: "Projet / chantier", ref: "" };
@@ -1810,8 +1865,8 @@
       var tdA = "<td style='color:#c62828;text-decoration:line-through'>", tdN = "<td style='color:#2e7d32;font-weight:700'>";
       var enAtt = !PR.etat, etP = PR.etape || "DG", rows = PR.type === "modif" ? Object.keys(PR.modif || {}).map(function (k) { return "<tr><td>" + esc(LIBC[k] || k) + "</td>" + tdA + esc(vx(k, (PR.avant || {})[k])) + "</td>" + tdN + esc(vx(k, PR.modif[k], true)) + "</td></tr>"; }).join("") +
         (PR.devise ? "<tr><td>Devise</td>" + tdA + esc(PR.devise.avant) + "</td>" + tdN + esc(PR.devise.apres) + "</td></tr>" : "") +
-        (PR.retrait ? "<tr><td>Pièces retirées</td>" + tdA + PR.retrait.map(function (x) { return esc(x.nom); }).join("<br>") + "</td><td>—</td></tr>" : "") +
-        (PR.ajout ? "<tr><td>Pièces ajoutées</td><td>—</td>" + tdN + PR.ajout.map(function (x) { return "<a href='#' data-pid='" + esc(x.id) + "'>" + esc(x.nom) + "</a>"; }).join("<br>") + "</td></tr>" : "") : "";
+        (PR.retrait ? "<tr><td>Pièces retirées</td>" + tdA + PR.retrait.map(function (x) { return "<span class='vgRetire' style='display:inline-flex;flex-direction:column;align-items:center;margin:2px'>" + vgHtml("fin", d.no, x, 64) + "<small>" + esc(x.nom.replace(d.no + " ", "")) + "</small></span>"; }).join("") + "</td><td>—</td></tr>" : "") +
+        (PR.ajout ? "<tr><td>Pièces ajoutées</td><td>—</td>" + tdN + PR.ajout.map(function (x) { return "<a href='#' data-pid='" + esc(x.id) + "' style='display:inline-flex;flex-direction:column;align-items:center;margin:2px'>" + vgHtml("fin", d.no, x, 64) + "<small>" + esc(x.nom.replace(d.no + " ", "")) + "</small></a>"; }).join("") + "</td></tr>" : "") : "";
       var peutRep = enAtt && role === etP;
       var h = "<div class='carte'" + (enAtt ? " style='border-left:4px solid #ef6c00'" : "") + "><h3>" + (PR.type === "modif" ? "✏️ Modification demandée" : "🗑️ Annulation demandée") + " par " + esc(PR.par) + " · " + dateCourte(PR.q) + "</h3>" +
         "<div class='info'>Motif : " + esc(PR.motif) + (PR.walid ? "<br>👍 Acceptée par " + esc(PR.walid.par) + " · " + dateCourte(PR.walid.q) + (PR.walid.c ? " — " + esc(PR.walid.c) : "") : "") + "</div>" +
@@ -1856,13 +1911,15 @@
       "<label>Objet</label><input id='dmOb' value='" + esc(d.objet || "") + "'>" +
       (d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)" ? "" : "<label>Date d'effet <small>(vide = date d'exécution)</small></label><input id='dmEf' type='date' value='" + (d.dateEffet ? isoJour(d.dateEffet) : "") + "'>") +
       (fact ? "<label>Échéance</label><input id='dmEc' type='date' value='" + (d.echeance ? new Date(d.echeance).toISOString().slice(0, 10) : "") + "'>" : "") +
-      "<label>Pièces jointes</label>" + ((d.pieces || []).length ? (d.pieces || []).map(function (x) { return "<label style='font-weight:400;display:flex;gap:8px;align-items:center'><input type='checkbox' class='dmRt' data-id='" + esc(x.id) + "' style='width:auto'> retirer « " + esc(x.nom) + " »</label>"; }).join("") : "<div class='info'>Aucune.</div>") +
+      "<label>Pièces jointes</label>" + ((d.pieces || []).length ? "<div style='display:flex;flex-wrap:wrap;gap:10px'>" + (d.pieces || []).map(function (x) { return "<label class='dmPj' style='font-weight:400;display:flex;flex-direction:column;align-items:center;gap:4px;max-width:130px;cursor:pointer'>" + vgHtml("fin", d.no, x, 96) +
+        "<span style='font-size:11px;word-break:break-all;text-align:center'>" + esc(x.nom.replace(d.no + " ", "")) + "</span><span><input type='checkbox' class='dmRt' data-id='" + esc(x.id) + "' style='width:auto'> retirer</span></label>"; }).join("") + "</div>" : "<div class='info'>Aucune.</div>") +
       champFichiers("dmF") +
       "<label>Motif de la modification" + (proposition ? " (obligatoire)" : "") + "</label><input id='dmCo'>" +
       (proposition ? "<div class='info'>La demande part " + dest + " avec la comparaison Avant / Maintenant ; l'opération est bloquée jusqu'à la réponse.</div>" : "") +
       "<button class='bouton' id='dmEnv'>" + (proposition ? "📤 Envoyer la demande " + dest : "💾 Enregistrer la modification") + "</button><div class='info' id='dmMsg'></div></div>";
     montrer("vueListe");
     lierFichiers("dmF");
+    Array.prototype.forEach.call(document.querySelectorAll(".dmRt"), function (c) { c.onchange = function () { c.closest(".dmPj").classList.toggle("vgRetire", c.checked); }; });
     if ($("dmCp")) $("dmCp").onchange = function () {   // la devise suit le compte : montant à ressaisir si elle change
       var nd = devCpt(this.value); if (!this.value || nd === devCur) return;
       devCur = nd; $("dmDv").value = nd; $("dmMt").value = nd === d.devise ? d.montant : ""; $("dmMt").placeholder = "Montant en " + nd;
@@ -1949,7 +2006,9 @@
   }
   function lierFichiers(id) {
     FICH[id] = [];
-    function maj() { $(id + "Li").innerHTML = FICH[id].map(function (f, i) { return "• " + esc(f.nom) + " (" + Math.round(f.data.length * 0.75 / 1024) + " Ko) <button class='lien' data-x='" + i + "'>retirer</button>"; }).join("<br>");
+    function maj() { $(id + "Li").innerHTML = FICH[id].length ? "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-top:6px'>" + FICH[id].map(function (f, i) { return "<div style='display:flex;flex-direction:column;align-items:center;gap:2px;max-width:120px'><span class='vg' data-vl='" + i + "' style='width:84px;height:84px;font-size:30px'>" + (/pdf/.test(f.type || "") ? "📄" : "🖼️") + "</span>" +
+        "<span style='font-size:11px;word-break:break-all;text-align:center'>" + esc(f.nom) + " (" + Math.round(f.data.length * 0.75 / 1024) + " Ko)</span><button class='lien' data-x='" + i + "'>retirer</button></div>"; }).join("") + "</div>" : "";
+      Array.prototype.forEach.call($(id + "Li").querySelectorAll("[data-vl]"), function (el) { vgLocal(FICH[id][+el.getAttribute("data-vl")], el); });
       Array.prototype.forEach.call($(id + "Li").querySelectorAll("[data-x]"), function (b) { b.onclick = function () { FICH[id].splice(+b.getAttribute("data-x"), 1); maj(); }; }); }
     function prendre(inp) { Promise.all(Array.prototype.map.call(inp.files, compresser)).then(function (L) { FICH[id] = FICH[id].concat(L); inp.value = ""; maj(); }, function (e) { alert("⛔ " + e.message); }); }
     $(id + "Ph").onclick = function () { $(id + "InPh").click(); }; $(id + "Fi").onclick = function () { $(id + "InFi").click(); };
@@ -2742,7 +2801,7 @@
           l("Validité", jourFr(fv) + (fv < auj ? " · ⛔ expiré" : "")) + l("Prix", x.prix ? gnf(x.prix) + " " + esc(x.devise) : "") + l("Paiement", cbPayLib(x))) +
       l("Commentaire", esc(x.com)) + l("Saisi", esc(x.par) + " · " + dateCourte(x.saisi)) + "</table>" +
       "<div class='info'>" + x.historique.map(function (k) { return dateCourte(k.q) + " · " + esc(k.a) + " · " + esc(k.act) + (k.c ? " — " + esc(k.c) : ""); }).join("<br>") + "</div></div>" +
-      ((x.pieces || []).length ? htmlPieces(x, x.pieces, "🎫 Billet", "b") : "") + "<div class='carte pleine' id='cbAct'></div>";
+      ((x.pieces || []).length ? htmlPieces(x, x.pieces, "🎫 Billet", "b", "cb") : "") + "<div class='carte pleine' id='cbAct'></div>";
     C.innerHTML = h;
     var A = "";
     if (x.statut === "En attente DG" && dg) A += "<h3>Décision</h3><input id='cbCm' placeholder='Motif (obligatoire pour refuser)'><div class='ligne'><button class='bouton' id='cbV' style='background:var(--vert)'>✅ Valider</button><button class='bouton alerte' id='cbR'>⛔ Refuser</button></div>";
@@ -2890,7 +2949,7 @@
       l("Paiements", (m.pay || []).map(function (p) { return "💸 " + esc(p.no) + " · " + esc(p.statut) + " · " + tnd(p.tnd) + " (" + gnf(p.montant) + " " + esc(p.devise) + ")"; }).join("<br>")) +
       l("Travaux réalisés", esc(m.travaux).replace(/\n/g, "<br>")) + l("Programme suivant", esc(m.programme).replace(/\n/g, "<br>")) + l("Prochaine mission", m.prochaine ? jourFr(m.prochaine) : "") + "</table>" +
       "<div class='info'>" + m.historique.map(function (k) { return dateCourte(k.q) + " · " + esc(k.a) + " · " + esc(k.act) + (k.c ? " — " + esc(k.c) : ""); }).join("<br>") + "</div></div>" +
-      ((m.pieces || []).length ? htmlPieces(m, m.pieces, "📄 Rapport", "r") : "") + "<div class='carte pleine'>";
+      ((m.pieces || []).length ? htmlPieces(m, m.pieces, "📄 Rapport", "r", "pm") : "") + "<div class='carte pleine'>";
     if (m.statut === "Planifiée") h += "<button class='bouton' id='pmC'>📝 Clôturer : rapport et comptes</button><div class='ligne'><div><label>Arrivée</label><input id='pmD' type='date' value='" + cbIso(m.du) + "'></div><div><label>Départ</label><input id='pmA' type='date' value='" + cbIso(m.au) + "'></div></div>" +
       "<div class='ligne'><button class='bouton second' id='pmM'>✏️ Modifier les dates</button><button class='bouton second' id='pmX'>🗑️ Annuler la mission</button></div>";
     if (m.statut === "Clôturée" && sol > 0.5 && R.finances !== false) h += "<button class='bouton' id='pmP'>💸 Préparer le paiement (" + tnd(sol) + ")</button>";
