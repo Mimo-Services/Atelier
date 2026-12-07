@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-05 PS";
+  var VERSION_APP = "2026-12-07 PT";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1722,21 +1722,23 @@
     // ✏️ Direction : avant validation WALID / DG modifient ; après validation le DG modifie, Walid demande une correction au DG.
     var avantV = ["En attente Walid", "En attente DG", "À corriger"].indexOf(d.statut) >= 0, apresV = ["À exécuter", "Validée"].indexOf(d.statut) >= 0 && !(d.solde && (d.solde.regle > 0 || d.solde.engage > 0));
     var salAutoAExec = d.statut === "À exécuter" && d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)" && d.demandeur === F.auto;   // 💰 seul « Verser le salaire » est proposé
+    var dejaV = d.statut !== "À corriger" && (["À exécuter", "Validée"].indexOf(d.statut) >= 0 || !!((d.walid && d.walid.d === "valider") || (d.dg && d.dg.d === "valider")));
+    var propAtt = !!(d.proposition && !d.proposition.etat);
     if (salAutoAExec) {} else
-    if (d.type !== "Opération constatée" && ((avantV && role) || (apresV && role === "DG"))) {
-      A.insertAdjacentHTML("beforeend", "<div class='carte'><button class='bouton second' id='fnDirMod'>✏️ Modifier (" + esc(role) + ")</button><div class='info'>" + (avantV ? "Avant validation : Walid ou le DG corrigent directement." : "Après validation : seul le DG modifie.") + "</div></div>");
+    if (d.type !== "Opération constatée" && (((avantV || apresV) && role === "DG") || (avantV && role === "Walid" && !dejaV))) {
+      A.insertAdjacentHTML("beforeend", "<div class='carte'><button class='bouton second' id='fnDirMod'>✏️ Modifier (" + esc(role) + ")</button><div class='info'>" + (role === "DG" ? "DG : modification directe tant que l'opération n'est pas clôturée." : "Pas encore validée : modification directe.") + "</div></div>");
       $("fnDirMod").onclick = function () { formulaireDirection(d); };
       if (apresV && role === "DG") {   // 🗑️ validée par erreur, pas encore exécutée : annulation directe par le DG
         A.insertAdjacentHTML("beforeend", "<div class='carte'><button class='bouton second' id='fnDgAnn' style='color:#ff8a80'>🗑️ Annuler la demande (validée par erreur)</button><div class='info'>Pas encore exécutée : rien n'est écrit dans Base. La demande passe « Annulée » ; Walid et le demandeur sont prévenus.</div></div>");
         $("fnDgAnn").onclick = function () { var m = prompt("Annuler " + d.no + " (" + gnf(d.gnf || d.montant) + " " + (d.devise || "GNF") + ") — motif :", "Validée par erreur"); if (m === null) return; if (!m.trim()) { alert("Motif obligatoire."); return; }
           envoyerFin("annuler", { no: d.no, version: d.version, commentaire: m.trim() }, "Annulation " + d.no, d.no); };
       }
-    } else if (role === "Walid" && d.statut === "À exécuter" && !(d.proposition && !d.proposition.etat)) {
-      A.insertAdjacentHTML("beforeend", "<div class='carte'><h3>Changer l'opération (accord du DG)</h3><div class='ligne'><button class='bouton second' id='fnPm'>✏️ Demander une modification</button>" +
-        "<button class='bouton second' id='fnPa'>🗑️ Demander l'annulation</button></div><div class='info'>Modification : montant, comptes, objet… <b>sans changer la pièce jointe</b>. " +
-        "Si la pièce doit changer (autre chèque) : demandez l'annulation, puis refaites la demande avec la nouvelle pièce.</div></div>");
+    } else if (d.type !== "Opération constatée" && !propAtt && dejaV && (apresV || d.statut === "En attente DG") && (role === "Walid" || (!role && d.demandeur === moi))) {
+      var aexP = d.statut === "À exécuter" && role === "Walid";
+      A.insertAdjacentHTML("beforeend", "<div class='carte'><h3>Changer l'opération (" + (role === "Walid" ? "accord du DG" : "accord de Walid puis du DG") + ")</h3><div class='ligne'><button class='bouton second' id='fnPm'>✏️ Demander une modification</button>" +
+        (aexP ? "<button class='bouton second' id='fnPa'>🗑️ Demander l'annulation</button>" : "") + "</div><div class='info'>Déjà validée : la modification (montant, compte, fournisseur, catégorie, pièces…) est envoyée avec une comparaison Avant / Maintenant. L'opération est bloquée jusqu'à la réponse.</div></div>");
       $("fnPm").onclick = function () { formulaireDirection(d, true); };
-      $("fnPa").onclick = function () {
+      if ($("fnPa")) $("fnPa").onclick = function () {
         var m = prompt("Annulation de " + d.no + " : motif (ex. chèque à remplacer) ?"); if (m === null) return;
         if (!m.trim()) { alert("⛔ Motif obligatoire."); return; }
         envoyerFin("proposerAnnul", { no: d.no, version: d.version, commentaire: m.trim() }, "Annulation demandée " + d.no, d.no);
@@ -1802,16 +1804,24 @@
     // Proposition de Walid : le DG accepte ou refuse ; tout le monde voit l'état.
     var PR = d.proposition;
     if (PR) {
-      var LIBC = { montant: "Montant", taux: "Taux", mode: "Mode", compte: "Compte", contrepartie: "Vers", beneficiaire: "Bénéficiaire", categorie: "Catégorie", objet: "Objet", refFacture: "Réf. facture", echeance: "Échéance", dateEffet: "Date d'effet" };
-      function vx(k, x) { return x === undefined || x === "" ? "—" : k === "montant" ? gnf(x) + " " + d.devise : k === "echeance" || k === "dateEffet" ? (x ? jourFr(x) : "—") : String(x); }
-      var enAtt = !PR.etat, rows = PR.type === "modif" ? Object.keys(PR.modif || {}).map(function (k) { return "<tr><td>" + esc(LIBC[k] || k) + "</td><td style='color:#c62828;text-decoration:line-through'>" + esc(vx(k, (PR.avant || {})[k])) + "</td><td style='color:#2e7d32;font-weight:700'>" + esc(vx(k, PR.modif[k])) + "</td></tr>"; }).join("") : "";
-      var h = "<div class='carte'><h3>" + (PR.type === "modif" ? "✏️ Modification proposée" : "🗑️ Annulation demandée") + " par " + esc(PR.par) + " · " + dateCourte(PR.q) + "</h3>" +
-        "<div class='info'>Motif : " + esc(PR.motif) + "</div>" + (rows ? "<table class='tab' style='width:100%;margin:6px 0'><tr><th></th><th>Avant</th><th>Proposé</th></tr>" + rows + "</table>" : "") +
-        (enAtt ? (role === "DG" ? "<label>Commentaire (obligatoire si refus)</label><input id='fnPrC'><div class='ligne'><button class='bouton' id='fnPrOk'>✅ Accepter</button><button class='bouton second' id='fnPrNo'>⛔ Refuser</button></div>"
-                                : "<div class='info'>⏳ En attente de la réponse du DG — exécution suspendue.</div>")
+      var LIBC = { montant: "Montant", taux: "Taux", mode: "Mode", compte: "Compte", contrepartie: "Vers", beneficiaire: "Bénéficiaire", fournisseur: "Fournisseur", categorie: "Catégorie", objet: "Objet", refFacture: "Réf. facture", echeance: "Échéance", dateEffet: "Date d'effet" };
+      var devAv = PR.devise ? PR.devise.avant : d.devise, devAp = PR.devise ? PR.devise.apres : d.devise;
+      function vx(k, x, ap) { return x === undefined || x === "" ? "—" : k === "montant" ? gnf(x) + " " + (ap ? devAp : devAv) : k === "echeance" || k === "dateEffet" ? (x ? jourFr(x) : "—") : String(x); }
+      var tdA = "<td style='color:#c62828;text-decoration:line-through'>", tdN = "<td style='color:#2e7d32;font-weight:700'>";
+      var enAtt = !PR.etat, etP = PR.etape || "DG", rows = PR.type === "modif" ? Object.keys(PR.modif || {}).map(function (k) { return "<tr><td>" + esc(LIBC[k] || k) + "</td>" + tdA + esc(vx(k, (PR.avant || {})[k])) + "</td>" + tdN + esc(vx(k, PR.modif[k], true)) + "</td></tr>"; }).join("") +
+        (PR.devise ? "<tr><td>Devise</td>" + tdA + esc(PR.devise.avant) + "</td>" + tdN + esc(PR.devise.apres) + "</td></tr>" : "") +
+        (PR.retrait ? "<tr><td>Pièces retirées</td>" + tdA + PR.retrait.map(function (x) { return esc(x.nom); }).join("<br>") + "</td><td>—</td></tr>" : "") +
+        (PR.ajout ? "<tr><td>Pièces ajoutées</td><td>—</td>" + tdN + PR.ajout.map(function (x) { return "<a href='#' data-pid='" + esc(x.id) + "'>" + esc(x.nom) + "</a>"; }).join("<br>") + "</td></tr>" : "") : "";
+      var peutRep = enAtt && role === etP;
+      var h = "<div class='carte'" + (enAtt ? " style='border-left:4px solid #ef6c00'" : "") + "><h3>" + (PR.type === "modif" ? "✏️ Modification demandée" : "🗑️ Annulation demandée") + " par " + esc(PR.par) + " · " + dateCourte(PR.q) + "</h3>" +
+        "<div class='info'>Motif : " + esc(PR.motif) + (PR.walid ? "<br>👍 Acceptée par " + esc(PR.walid.par) + " · " + dateCourte(PR.walid.q) + (PR.walid.c ? " — " + esc(PR.walid.c) : "") : "") + "</div>" +
+        (rows ? "<table class='tab' style='width:100%;margin:6px 0'><tr><th></th><th>Avant</th><th>Maintenant</th></tr>" + rows + "</table>" : "") + "<div id='fnPrPv'></div>" +
+        (enAtt ? (peutRep ? "<label>Commentaire (obligatoire si refus)</label><input id='fnPrC'><div class='ligne'><button class='bouton' id='fnPrOk'>✅ Accepter" + (etP === "Walid" ? " (→ DG)" : "") + "</button><button class='bouton second' id='fnPrNo'>⛔ Refuser</button></div>"
+                                : "<div class='info'>⏳ En attente de " + (etP === "Walid" ? "Walid, puis du DG" : "la réponse du DG") + " — opération bloquée.</div>")
                : "<div class='info'>" + (PR.etat === "acceptée" ? "✅" : "⛔") + " " + esc(PR.etat) + " par " + esc((PR.rep || {}).par || "DG") + ((PR.rep || {}).c ? " — " + esc(PR.rep.c) : "") + "</div>") +
         (PR.type === "annul" && PR.etat === "acceptée" && d.statut === "Annulée" && (role === "Walid" || role === "DG") ? "<button class='bouton' id='fnRefaire'>🔁 Refaire la demande (nouvelle pièce)</button>" : "") + "</div>";
       A.insertAdjacentHTML(enAtt ? "afterbegin" : "beforeend", h);
+      Array.prototype.forEach.call(A.querySelectorAll("[data-pid]"), function (a) { a.onclick = function (e) { e.preventDefault(); var x = (PR.ajout || []).filter(function (z) { return String(z.id) === a.getAttribute("data-pid"); })[0]; if (x) voirPiece(d.no, x, $("fnPrPv")); }; });
       if ($("fnPrOk")) {
         $("fnPrOk").onclick = function () { if (confirm("Accepter " + (PR.type === "modif" ? "la modification" : "l'annulation") + " de " + d.no + " ?")) envoyerFin("repondreProposition", { no: d.no, version: d.version, accepter: true, commentaire: $("fnPrC").value.trim() }, "Proposition acceptée " + d.no, d.no); };
         $("fnPrNo").onclick = function () { var c = $("fnPrC").value.trim(); if (!c) { alert("⛔ Indiquez le motif du refus."); return; } envoyerFin("repondreProposition", { no: d.no, version: d.version, accepter: false, commentaire: c }, "Proposition refusée " + d.no, d.no); };
@@ -1824,39 +1834,60 @@
   }
   /* Formulaire de modification par la direction (champs principaux ; trace dans l'historique, demandeur notifié). */
   function formulaireDirection(d, proposition) {
-    var F = S.fin;
-    $("titre").textContent = (proposition ? "Proposer une modification · " : "Modifier ") + d.no;
+    var F = S.fin, role = F.role;
+    $("titre").textContent = (proposition ? "Demander une modification · " : "Modifier ") + d.no;
     function opts(L, v, vide) { return (vide ? "<option value=''>" + vide + "</option>" : "") + L.map(function (x) { return "<option" + (x === v ? " selected" : "") + ">" + esc(x) + "</option>"; }).join(""); }
     var cpts = F.comptes.map(function (c) { return c.nom; }), modes = d.type === "Règlement fournisseur" ? ["Espèces", "Chèque", "Virement"] : d.type === "Paiement RH" ? ["Espèces", "Virement"] : [];
-    var fact = d.type === "Facture d'achat";
+    var fact = d.type === "Facture d'achat", devCpt = function (n) { var c = F.comptes.filter(function (k) { return k.nom === n; })[0]; return c ? (c.devise || "GNF") : d.devise; };
+    var avecFour = !!d.fournisseur && !d.facture, fours = (F.fournisseurs || []).filter(function (f) { return f.actif !== false || f.nom === d.fournisseur; }).map(function (f) { return f.nom; });
+    var dest = role === "Walid" ? "au DG" : "à Walid puis au DG", devCur = d.devise || "GNF";
+    var tauxMem = function (dv) { if (dv === d.devise && d.taux) return d.taux; try { return localStorage.getItem("tauxDevise_" + dv) || ""; } catch (e) { return ""; } };
     $("vueListe").innerHTML = "<div class='carte'><h3>✏️ " + esc(d.no) + " · " + esc(libelleFin(d)) + "</h3><div class='info'>" + esc(statutFin(d)) + " · demandeur " + esc(d.demandeur) + "</div>" +
-      "<div class='ligne'><div style='flex:2'><label>Montant</label><input id='dmMt' inputmode='decimal' value='" + esc(d.montant) + "'></div><div><label>Devise</label><input value='" + esc(d.devise) + "' disabled></div></div>" +
-      (d.devise !== "GNF" ? "<label>Taux (1 unité = … GNF)</label><input id='dmTx' inputmode='decimal' value='" + esc(d.taux || "") + "'>" : "") +
+      "<div class='ligne'><div style='flex:2'><label>Montant</label><input id='dmMt' inputmode='decimal' value='" + esc(d.montant) + "'></div><div><label>Devise</label><input id='dmDv' value='" + esc(devCur) + "' disabled></div></div>" +
+      "<div id='dmDvI' class='info' style='color:#ffb74d'></div>" +
+      "<div id='dmTxB'" + (devCur !== "GNF" ? "" : " style='display:none'") + "><label>Taux (1 <span id='dmTxD'>" + esc(devCur) + "</span> = … GNF)</label><input id='dmTx' inputmode='decimal' value='" + esc(devCur !== "GNF" ? tauxMem(devCur) : "") + "'></div>" +
       (modes.length ? "<label>Mode</label><select id='dmMo'>" + opts(modes, d.mode) + "</select>" : "") +
       (!fact ? "<label>Compte</label><select id='dmCp'>" + opts(cpts, d.compte, "— choisir —") + "</select>" : "") +
       (d.type === "Mouvement de trésorerie" ? "<label>Vers</label><select id='dmCt'>" + opts(cpts, d.contrepartie, "— (bénéficiaire externe) —") + "</select>" : "") +
+      (avecFour ? "<label>Fournisseur</label><input id='dmFo' list='dmFoL' value='" + esc(d.fournisseur) + "'><datalist id='dmFoL'>" + fours.map(function (n) { return "<option value='" + esc(n) + "'>"; }).join("") + "</datalist>" : "") +
       (!fact ? "<label>Bénéficiaire (chèque / virement)</label><input id='dmBe' value='" + esc(d.beneficiaire || "") + "'>" : "") +
+      (fact || d.refFacture || (d.fournisseur && !d.facture) ? "<label>Réf. facture</label><input id='dmRf' value='" + esc(d.refFacture || "") + "'>" : "") +
       "<label>Catégorie</label><select id='dmCa'>" + opts(F.categories || [], d.categorie, "—") + "</select>" +
       "<label>Objet</label><input id='dmOb' value='" + esc(d.objet || "") + "'>" +
       (d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)" ? "" : "<label>Date d'effet <small>(vide = date d'exécution)</small></label><input id='dmEf' type='date' value='" + (d.dateEffet ? isoJour(d.dateEffet) : "") + "'>") +
-      (fact ? "<label>Réf. facture</label><input id='dmRf' value='" + esc(d.refFacture || "") + "'><label>Échéance</label><input id='dmEc' type='date' value='" + (d.echeance ? new Date(d.echeance).toISOString().slice(0, 10) : "") + "'>" : "") +
+      (fact ? "<label>Échéance</label><input id='dmEc' type='date' value='" + (d.echeance ? new Date(d.echeance).toISOString().slice(0, 10) : "") + "'>" : "") +
+      "<label>Pièces jointes</label>" + ((d.pieces || []).length ? (d.pieces || []).map(function (x) { return "<label style='font-weight:400;display:flex;gap:8px;align-items:center'><input type='checkbox' class='dmRt' data-id='" + esc(x.id) + "' style='width:auto'> retirer « " + esc(x.nom) + " »</label>"; }).join("") : "<div class='info'>Aucune.</div>") +
+      champFichiers("dmF") +
       "<label>Motif de la modification" + (proposition ? " (obligatoire)" : "") + "</label><input id='dmCo'>" +
-      (proposition ? "<div class='info'>📎 La pièce jointe reste celle de la demande. Le DG verra l'avant / après et acceptera ou refusera ; l'exécution est suspendue en attendant.</div>" : "") +
-      "<button class='bouton' id='dmEnv'>" + (proposition ? "📤 Envoyer la proposition au DG" : "💾 Enregistrer la modification") + "</button><div class='info' id='dmMsg'></div></div>";
+      (proposition ? "<div class='info'>La demande part " + dest + " avec la comparaison Avant / Maintenant ; l'opération est bloquée jusqu'à la réponse.</div>" : "") +
+      "<button class='bouton' id='dmEnv'>" + (proposition ? "📤 Envoyer la demande " + dest : "💾 Enregistrer la modification") + "</button><div class='info' id='dmMsg'></div></div>";
     montrer("vueListe");
+    lierFichiers("dmF");
+    if ($("dmCp")) $("dmCp").onchange = function () {   // la devise suit le compte : montant à ressaisir si elle change
+      var nd = devCpt(this.value); if (!this.value || nd === devCur) return;
+      devCur = nd; $("dmDv").value = nd; $("dmMt").value = nd === d.devise ? d.montant : ""; $("dmMt").placeholder = "Montant en " + nd;
+      $("dmTxB").style.display = nd !== "GNF" ? "" : "none"; $("dmTxD").textContent = nd; $("dmTx").value = nd !== "GNF" ? tauxMem(nd) : "";
+      $("dmDvI").textContent = nd === d.devise ? "" : "💱 Compte en " + nd + " : saisissez le montant payé en " + nd + (nd !== "GNF" ? " et le taux." : ".");
+      if (nd !== d.devise) $("dmMt").focus();
+    };
     $("dmEnv").onclick = function () {
       function v(id) { return $(id) ? $(id).value : undefined; }
-      var n = function (x) { return x === undefined ? undefined : parseFloat(String(x).replace(/[\s  ]/g, "").replace(",", ".")) || 0; };
-      var m = { montant: n(v("dmMt")), taux: n(v("dmTx")), mode: v("dmMo"), compte: v("dmCp"), contrepartie: v("dmCt"), beneficiaire: v("dmBe"), categorie: v("dmCa"), objet: v("dmOb"), refFacture: v("dmRf"), echeance: v("dmEc"), dateEffet: v("dmEf") };
+      var n = function (x) { return x === undefined ? undefined : parseFloat(String(x).replace(/[\s\u00a0\u202f]/g, "").replace(",", ".")) || 0; };
+      var m = { montant: n(v("dmMt")), taux: devCur !== "GNF" ? n(v("dmTx")) : undefined, mode: v("dmMo"), compte: v("dmCp"), contrepartie: v("dmCt"), beneficiaire: v("dmBe"), fournisseur: v("dmFo"), categorie: v("dmCa"), objet: v("dmOb"), refFacture: v("dmRf"), echeance: v("dmEc"), dateEffet: v("dmEf") };
       Object.keys(m).forEach(function (k) { if (m[k] === undefined) delete m[k]; });
-      if (!(m.montant > 0)) { $("dmMsg").textContent = "⛔ Montant."; return; }
+      if (!(m.montant > 0)) { $("dmMsg").textContent = "⛔ Montant" + (devCur !== d.devise ? " en " + devCur : "") + "."; return; }
+      if (devCur !== "GNF" && !(m.taux > 0)) { $("dmMsg").textContent = "⛔ Taux (1 " + devCur + " = … GNF)."; return; }
+      if (devCur !== "GNF") try { localStorage.setItem("tauxDevise_" + devCur, String(m.taux)); } catch (eT) {}
+      var ret = Array.prototype.filter.call(document.querySelectorAll(".dmRt"), function (c) { return c.checked; }).map(function (c) { return c.getAttribute("data-id"); }), fi = FICH.dmF || [];
+      if (!fact && (d.pieces || []).length && ret.length >= d.pieces.length && !fi.length) { $("dmMsg").textContent = "⛔ Gardez au moins une pièce (ou ajoutez-en une)."; return; }
+      var x = { no: d.no, version: d.version, modif: m, commentaire: v("dmCo"), retirer: ret, fichiers: fi };
       if (proposition) {
         if (!String(v("dmCo") || "").trim()) { $("dmMsg").textContent = "⛔ Motif obligatoire."; return; }
-        if (!confirm("Envoyer au DG la proposition de modification de " + d.no + " ?")) return;
-        envoyerFin("proposerModif", { no: d.no, version: d.version, modif: m, commentaire: v("dmCo") }, "Modification proposée " + d.no, d.no); return;
+        if (!confirm("Envoyer " + dest + " la demande de modification de " + d.no + " ?")) return;
+        envoyerFin("proposerModif", x, "Modification demandée " + d.no, d.no); return;
       }
       if (!confirm("Enregistrer la modification de " + d.no + " ?")) return;
-      envoyerFin("modifierDirection", { no: d.no, version: d.version, modif: m, commentaire: v("dmCo") }, "Modification " + d.no, d.no);
+      envoyerFin("modifierDirection", x, "Modification " + d.no, d.no);
     };
   }
   function envoyerFin(op, donnees, titre, retour) {
