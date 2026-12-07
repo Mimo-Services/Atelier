@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 PX";
+  var VERSION_APP = "2026-12-07 PZ";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1806,6 +1806,8 @@
           "<div style='flex:2'><label>Compte payeur</label><select id='fnPc'></select></div></div>" +
           "<div id='fnPmB'><label id='fnPmL'>Montant payé</label><input id='fnPmt' inputmode='decimal'></div><div id='fnPtB'><label>Taux (1 unité = … GNF)</label><input id='fnPt' inputmode='decimal'></div>" +
           "<div class='info' id='fnPi'></div>" : "") +
+        (!auto && d.deviseRecue && d.recu > 0 ? "<div class='ligne'><div style='flex:2'><label>Montant débité (" + esc(d.devise) + ", voir e-banking)</label><input id='fnMs' inputmode='decimal' value='" + esc(d.montant) + "'></div><div><label>Pour le bénéficiaire</label><input value='" + esc(gnf(d.recu) + " " + d.deviseRecue) + "' disabled></div></div>" +
+          "<div class='info' id='fnMsI'>Estimé au cours de la dernière opération auditée ; corrigez si l'e-banking affiche un autre montant. L'audit alignera sur le relevé.</div>" : "") +
         "<div class='info'>" + (d.type === "Dépense de caisse" ? "Justificatif facultatif." : sansPreuveFin(d) ? (d.categorie === "Commission" ? "Commission : le chèque / justificatif joint à la demande suffit, clôture directe (pièce facultative)." : "Pas de pièce à joindre (la photo du chèque de la demande fait foi) : justificatif facultatif.") : "Photo de la preuve obligatoire : reçu, talon de chèque, avis de virement…") + "</div>" +
         champFichiers("fnPr") + (d.type === "Paiement RH" && d.motifRH === "SALAIRE (RH)" ? "" : "<label>Date d'effet <small>(vide = aujourd'hui, date d'exécution)</small></label><input id='fnEff' type='date' value='" + (d.dateEffet ? isoJour(d.dateEffet) : "") + "'>") +
         "<label>Commentaire</label><input id='fnCom'><button class='bouton' id='fnExe'>🧾 Clôturer : paiement effectué</button><div id='fnMsg' class='info'></div></div>";
@@ -1833,6 +1835,7 @@
       $("fnExe").onclick = function () {
         var f = FICH.fnPr || [], x = { no: d.no, version: d.version, commentaire: $("fnCom").value.trim(), fichiers: f };
         if ($("fnEff")) x.dateEffet = $("fnEff").value;
+        if ($("fnMs")) { var ms = nbx($("fnMs").value); if (!(ms > 0)) { $("fnMsg").textContent = "⛔ Indiquez le montant débité."; return; } x.montantSource = ms; }
         if (auto) {
           var c = cptP();
           if (!c) { $("fnMsg").textContent = "⛔ Choisissez le compte payeur."; return; }
@@ -2112,7 +2115,7 @@
     var A1 = { piece: srcAchat && (src.op === "Sans facture" || (src.type === "Règlement fournisseur" && !src.refFacture)) ? "Sans facture (reçu ou rien)" : "Avec facture",
                pay: src.type === "Facture d'achat" ? "À payer plus tard" : "Payé maintenant",
                dest: src.categorie && CATS_STOCK.indexOf(src.categorie) < 0 ? "💸 Charge ou prestation (passe directement)" : src.categorie === "Fourniture Importee" ? "📦 Stock · fourniture importée (Suivi Achats)" : "📦 Stock · fourniture locale (Suivi Achats)" };
-    var REG = {}; if (src.facture) REG[src.facture] = { on: true, mt: src.montant };   // règlement : factures cochées
+    var REG = {}; if (src.facture) REG[src.facture] = { on: true, mt: src.recu > 0 && src.deviseRecue ? src.recu : src.montant };   // règlement : factures cochées
     var fourActifs = F.fournisseurs.filter(function (f) { return f.actif !== false; }), raisonsF = [];
     fourActifs.forEach(function (f) { if (raisonsF.indexOf(fourRaison(f)) < 0) raisonsF.push(fourRaison(f)); }); raisonsF.sort();
     var fourSrc = src.fournisseur ? F.fournisseurs.filter(function (f) { return f.nom.toLowerCase() === String(src.fournisseur).toLowerCase(); })[0] : null;
@@ -2146,23 +2149,24 @@
       var cleL = key + "|" + fs + "|" + fp;
       if ($("ffRegL").getAttribute("data-k") !== cleL) {
         $("ffRegL").innerHTML = L.map(function (f) {
-          var dispo = f.reste - f.engage + (src.facture === f.no ? +src.montant || 0 : 0), st = REG[f.no] || {};
+          var dispo = f.reste - f.engage + (src.facture === f.no ? +src.montant || 0 : 0), st = REG[f.no] || {}, dF = f.devise || "GNF", dispoF = dF === "GNF" ? dispo : Math.round(dispo / (+f.taux || 1) * 100) / 100;
           return "<div class='ligne' style='align-items:center;border-bottom:1px solid var(--bord);padding:6px 0'><label style='flex:3;font-weight:400;margin:0'><input type='checkbox' class='ffRc' data-no='" + esc(f.no) + "' style='width:auto'" + (st.on ? " checked" : "") + "> <b>" + esc(f.ref || f.no) + "</b> · " + esc(f._lib) +
-            "<div class='info'>" + esc(f.no) + " · total " + gnf(f.total) + " · reste " + gnf(dispo) + " GNF" + (f.categorie ? " · " + esc(f.categorie) : "") + "</div></label>" +
-            "<input class='ffRm' data-no='" + esc(f.no) + "' data-d='" + dispo + "' inputmode='decimal' style='flex:1;min-width:90px' placeholder='montant' value='" + esc(st.mt !== undefined ? st.mt : "") + "'></div>";
+            "<div class='info'>" + esc(f.no) + " · total " + gnf(f.total) + " GNF · reste " + (dF === "GNF" ? gnf(dispo) + " GNF" : gnf(dispoF) + " " + esc(dF) + " (" + gnf(dispo) + " GNF)") + (f.categorie ? " · " + esc(f.categorie) : "") + "</div></label>" +
+            "<input class='ffRm' data-no='" + esc(f.no) + "' data-d='" + dispo + "' data-df='" + dispoF + "' data-dev='" + esc(dF) + "' inputmode='decimal' style='flex:1;min-width:90px' placeholder='montant (" + esc(dF) + ")' value='" + esc(st.mt !== undefined ? st.mt : "") + "'></div>";
         }).join("") || "<div class='info'>" + (r ? "Aucune facture à régler pour ce fournisseur (choisissez « Avance »)." : "Choisissez d'abord le fournisseur.") + "</div>";
         $("ffRegL").setAttribute("data-k", cleL);
         Array.prototype.forEach.call($("ffRegL").querySelectorAll(".ffRc"), function (c) { c.onchange = function () {
           var no = c.getAttribute("data-no"), inp = $("ffRegL").querySelector(".ffRm[data-no='" + no + "']");
           REG[no] = REG[no] || {}; REG[no].on = c.checked;
-          if (c.checked && !inp.value && v("ffDev") === "GNF") { inp.value = inp.getAttribute("data-d"); REG[no].mt = inp.value; }
+          if (c.checked && !inp.value) { inp.value = inp.getAttribute("data-df"); REG[no].mt = inp.value; mtManuel = false; }   // montant saisi dans la devise de la facture
           maj(); }; });
         Array.prototype.forEach.call($("ffRegL").querySelectorAll(".ffRm"), function (inp) { inp.oninput = function () {
-          var no = inp.getAttribute("data-no"); REG[no] = REG[no] || {}; REG[no].mt = inp.value; if (nb(inp.value) > 0) { REG[no].on = true; $("ffRegL").querySelector(".ffRc[data-no='" + no + "']").checked = true; } maj(); }; });
+          var no = inp.getAttribute("data-no"); REG[no] = REG[no] || {}; REG[no].mt = inp.value; mtManuel = false; if (nb(inp.value) > 0) { REG[no].on = true; $("ffRegL").querySelector(".ffRc[data-no='" + no + "']").checked = true; } maj(); }; });
       }
-      var C2 = regCoches(), tot = C2.reduce(function (a, f) { return a + nb((REG[f.no] || {}).mt); }, 0);
-      $("ffRegT").innerHTML = C2.length ? "<b>" + C2.length + " facture(s) · total " + gnf(tot) + " " + esc(v("ffDev")) + "</b>" : "Cochez une ou plusieurs factures.";
-      $("ffMt").value = tot ? String(tot) : "";
+      var C2 = regCoches(), tot = C2.reduce(function (a, f) { return a + nb((REG[f.no] || {}).mt); }, 0), dF2 = C2.length ? C2[0].devise || "GNF" : v("ffDev");
+      REGBEN = C2.length && dF2 !== v("ffDev") ? { dev: dF2, ben: tot } : null;   // 💱 factures dans une autre devise : converties dans maj()
+      $("ffRegT").innerHTML = C2.length ? "<b>" + C2.length + " facture(s) · total " + gnf(tot) + " " + esc(dF2) + "</b>" + (REGBEN ? " → montant en " + esc(v("ffDev")) + " ci-dessous" : "") : "Cochez une ou plusieurs factures.";
+      if (!REGBEN) $("ffMt").value = tot ? String(tot) : "";
       return C2;
     }
     var h = "<div class='carte'><label>Type</label><select id='ffType'>" + opts(types, srcAchat ? "Achat fournisseur" : src.type || types[0]) + "</select>" +
@@ -2201,6 +2205,9 @@
       "<div id='ffChqI' class='info'>Chèque client (recouvrement) : à déclarer en COMMERCIAL › Recouvrement, pas ici.</div>" +
       "<div id='ffRecuB'><label id='ffRecuL'>Montant reçu</label><input id='ffRecu' inputmode='decimal' value='" + esc(src.recu || "") + "'></div>" +
       "<div id='ffEqB'><label id='ffEqL'>Équivalent</label><input id='ffEq' inputmode='decimal' value='" + esc(src.type === "Paiement RH" && src.recu ? src.recu : "") + "'></div>" +
+      "<div id='ffBdvB' class='ligne'><div><label>Devise du bénéficiaire</label><select id='ffBdv'>" + opts(["GNF", "USD", "EURO", "TND"], src.type === "Règlement fournisseur" && src.deviseRecue ? src.deviseRecue : "", "— = devise de l'opération —") + "</select></div>" +
+        "<div style='flex:2' id='ffBmtB'><label id='ffBmtL'>Montant de la facture (bénéficiaire)</label><input id='ffBmt' inputmode='decimal' value='" + esc(src.type === "Règlement fournisseur" && src.deviseRecue ? src.recu || "" : "") + "'></div></div>" +
+      "<div id='ffCrsB'><label id='ffCrsL'>Cours</label><input id='ffCrs' inputmode='decimal'></div><div id='ffCrsI' class='info'></div>" +
       "<div id='ffCatB'><label>Catégorie (trésorerie)</label><select id='ffCat'>" + opts(catsFin(F), src.categorie, "— choisir —") + "</select></div>" +
       // 🧾 Impôts : imputés sur la réserve fiscale de l'année concernée (repère [IMP:code|année] dans l'objet)
       "<div id='ffImpB' class='ligne'><div><label>Impôt</label><select id='ffImp'>" + opts(IMP_TYPES.map(function (x) { return x[1]; }), (IMP_TYPES.filter(function (x) { return x[0] === IMP0.code; })[0] || [])[1] || "", "— choisir —") + "</select></div>" +
@@ -2242,7 +2249,18 @@
     function nb(x) { x = String(x || "").replace(/[\s  ]/g, "").replace(",", "."); return parseFloat(x) || 0; }
     function vis(id, ok) { $(id).style.display = ok ? "" : "none"; }
     function on(id) { return $(id).style.display !== "none"; }
-    var modePrec = src.mode;
+    var modePrec = src.mode, CONV = null, mtManuel = !!src.montant, REGBEN = null;
+    // 💱 Montant bénéficiaire → montant dans la devise du compte, au cours de la dernière opération auditée de la paire (modifiable) ; sinon cours à saisir.
+    function convertir(dev) {
+      var c = CONV && CONV.dev && CONV.dev !== dev ? CONV : null; vis("ffCrsB", false); $("ffCrsI").textContent = "";
+      if (!c) return;
+      var ref = (F.cours || {})[dev + ">" + c.dev], k = ref ? ref.k : nb(v("ffCrs")), ben = c.ben !== undefined ? c.ben : nb(v(c.champ)), fx = function (x) { return (+x).toLocaleString("fr-FR", { maximumFractionDigits: x < 1 ? 6 : 4 }); };
+      vis("ffCrsB", !ref); $("ffCrsL").textContent = "Cours : 1 " + c.dev + " = … " + dev + " (aucune opération auditée pour cette paire)";
+      if (ben > 0 && k > 0 && !mtManuel) $("ffMt").value = dev === "GNF" ? Math.round(ben * k) : Math.round(ben * k * 100) / 100;
+      var mt = nb(v("ffMt"));
+      $("ffCrsI").textContent = (ref ? "💱 Cours de la dernière opération auditée (" + ref.no + " du " + ref.d.split("-").reverse().join("/") + ") : 1 " + c.dev + " = " + fx(ref.k) + " " + dev + "." : k > 0 ? "💱 Cours saisi : 1 " + c.dev + " = " + fx(k) + " " + dev + "." : "💱 Indiquez le cours pour convertir automatiquement.") +
+        (ben > 0 && mt > 0 && mtManuel ? " Montant corrigé à la main → cours appliqué : 1 " + c.dev + " = " + fx(mt / ben) + " " + dev + "." : "") + " L'audit alignera le montant sur le relevé.";
+    }
     function maj() {
       var tU = v("ffType"), achat = tU === "Achat fournisseur", avecF = v("ffPiece") === "Avec facture", stock = /^📦/.test(v("ffDest"));
       var t = achat ? (v("ffPay") === "À payer plus tard" ? "Facture d'achat" : "Règlement fournisseur") : tU;
@@ -2320,6 +2338,11 @@
       vis("ffEffB", !(t === "Paiement RH" && mot === "SALAIRE (RH)") && t !== "Facture d'achat");
       vis("ffEqB", !!devSal && devSal !== dev && ["SALAIRE (RH)", "AVANCE (RH)", "PRIME SUR SALAIRE (RH)"].indexOf(mot) >= 0);
       $("ffEqL").textContent = "Équivalent en " + devSal + " (devise du salaire de " + v("ffPers") + ")";
+      // 💱 Règlement fournisseur (achat comptant / avance) : devise et montant du bénéficiaire → montant dans la devise du compte émetteur.
+      var benOk = t === "Règlement fournisseur" && (achat || avance);
+      vis("ffBdvB", benOk); var bdv = benOk ? v("ffBdv") : ""; vis("ffBmtB", !!bdv && bdv !== dev);
+      CONV = regl && !avance && REGBEN ? { ben: REGBEN.ben, dev: REGBEN.dev } : on("ffBmtB") ? { champ: "ffBmt", dev: bdv } : on("ffEqB") ? { champ: "ffEq", dev: devSal } : on("ffRecuB") ? { champ: "ffRecu", dev: devR } : null;
+      convertir(dev);
       vis("ffBenB", (t === "Règlement fournisseur" && mode && mode !== "Espèces") || benExt);
       vis("ffTauxB", dev !== "GNF");
       var Cf = comptesDe(v("ffFour")), curC = $("ffFourC").value || (fourSrc ? fourSrc.nom : "");
@@ -2425,7 +2448,10 @@
     ["ffType", "ffPiece", "ffPay", "ffPayS", "ffDest", "ffRegM", "ffRegS", "ffRegP", "ffAvS", "ffOp", "ffOc", "ffDev", "ffSoc", "ffPc", "ffFourC", "ffMode", "ffFact", "ffCpt", "ffCtp", "ffCat", "ffAN", "ffAUs", "ffAUt", "ffACat", "ffACatN", "ffPers", "ffMotRH", "ffPrjI", "ffASt", "ffAMag"].forEach(function (id) { $(id).onchange = maj; });
     $("ffASu").onchange = function () { this.setAttribute("data-t", "1"); maj(); };
     $("ffPayS").onchange = function () { payManuel = true; maj(); };
-    ["ffMt", "ffTaux", "ffFour", "ffProj"].forEach(function (id) { $(id).oninput = maj; });
+    ["ffTaux", "ffFour", "ffProj"].forEach(function (id) { $(id).oninput = maj; });
+    $("ffMt").oninput = function () { mtManuel = !!this.value; maj(); };
+    ["ffBmt", "ffEq", "ffRecu", "ffCrs"].forEach(function (id) { $(id).oninput = function () { mtManuel = false; maj(); }; });
+    $("ffBdv").onchange = function () { mtManuel = false; maj(); };
     if (src.verser) {   // 💰 versement d'un salaire déjà validé : personnel, motif, mois et équivalent figés
       ["ffType", "ffPers", "ffMotRH", "ffMois", "ffEq"].forEach(function (id) { if ($(id)) $(id).disabled = true; });
       $("ffEnv").textContent = "💰 Verser et clôturer " + src.verser;
@@ -2441,18 +2467,24 @@
         refFacture: achat && avecF ? v("ffRef") : "", echeance: t === "Facture d'achat" ? v("ffEch") : "", objet: v("ffObj"), montant: nb(v("ffMt")), devise: v("ffDev"), taux: nb(v("ffTaux")),
         mode: on("ffModeB") ? v("ffMode") : t === "Dépense de caisse" ? "Espèces" : "", compte: t === "Facture d'achat" ? "" : v("ffCpt"), contrepartie: on("ffCtpB") ? v("ffCtp") : "",
         beneficiaire: on("ffBenB") ? v("ffBen") : "", commentaire: v("ffCom"), personnel: t === "Paiement RH" ? v("ffPers") : "", motifRH: t === "Paiement RH" ? v("ffMotRH") : "",
-        categorie: achat && /^📦/.test(v("ffDest")) ? (/importée/.test(v("ffDest")) ? "Fourniture Importee" : "Fourniture Locale") : on("ffCatB") ? v("ffCat") : "", recu: on("ffRecuB") ? nb(v("ffRecu")) : on("ffEqB") ? nb(v("ffEq")) : 0, moisEffet: on("ffMoisB") ? v("ffMois") : "", dateEffet: on("ffEffB") ? v("ffEff") : "", fourTel: v("ffTel"), fourNif: v("ffNif"), fourRib: v("ffRib") };
+        categorie: achat && /^📦/.test(v("ffDest")) ? (/importée/.test(v("ffDest")) ? "Fourniture Importee" : "Fourniture Locale") : on("ffCatB") ? v("ffCat") : "", recu: on("ffBmtB") ? nb(v("ffBmt")) : on("ffRecuB") ? nb(v("ffRecu")) : on("ffEqB") ? nb(v("ffEq")) : 0, deviseRecue: on("ffBmtB") ? v("ffBdv") : "", moisEffet: on("ffMoisB") ? v("ffMois") : "", dateEffet: on("ffEffB") ? v("ffEff") : "", fourTel: v("ffTel"), fourNif: v("ffNif"), fourRib: v("ffRib") };
       if (src.anomBanque && !src.no) s.anomBanque = src.anomBanque;   // 📌 anomalie bancaire : résolue à la création
       var reglF = t === "Règlement fournisseur" && !achat && !estAvance();
       if (reglF) {
         var RC = regCoches();
         if (!RC.length) { m.textContent = "⛔ Cochez au moins une facture (ou choisissez « Avance »)."; return; }
         if (RC.some(function (f) { return (f.devise || "GNF") !== (RC[0].devise || "GNF"); })) { m.textContent = "⛔ Factures en devises différentes : réglez-les séparément."; return; }
-        var trop = RC.filter(function (f) { var mt = nb((REG[f.no] || {}).mt); return !(mt > 0) || (s.devise === "GNF" && mt > f.reste - f.engage + (src.facture === f.no ? +src.montant || 0 : 0) + 0.5); })[0];
+        var dFa = RC[0].devise || "GNF", benR = dFa !== s.devise;   // 💱 montants saisis dans la devise des factures
+        var trop = RC.filter(function (f) { var mt = nb((REG[f.no] || {}).mt), dsp = f.reste - f.engage + (src.facture === f.no ? +src.montant || 0 : 0), dspF = dFa === "GNF" ? dsp : dsp / (+f.taux || 1);
+          return !(mt > 0) || ((dFa === "GNF" || benR || dFa === s.devise) && mt > dspF + (dFa === "GNF" ? 0.5 : 0.01)); })[0];
         if (trop) { m.textContent = "⛔ Montant de " + (trop.ref || trop.no) + " : vide ou supérieur au reste."; return; }
+        var totB = RC.reduce(function (a, f) { return a + nb(REG[f.no].mt); }, 0), kE = benR ? s.montant / totB : 1;
+        if (benR && !(s.montant > 0)) { m.textContent = "⛔ Montant en " + s.devise + " : indiquez le cours ou le montant."; return; }
+        var srcM = function (f) { var b = nb(REG[f.no].mt); return benR ? (s.devise === "GNF" ? Math.round(b * kE) : Math.round(b * kE * 100) / 100) : b; };
         s.objet = "Règlement " + RC.map(function (f) { return f.ref || f.no; }).join(", ");
-        if (src.no) { s.facture = RC[0].no; s.fournisseur = RC[0].fournisseur; s.montant = nb(REG[RC[0].no].mt); }
-        else { s.reglements = RC.map(function (f) { return { facture: f.no, montant: nb(REG[f.no].mt) }; }); s.facture = RC[0].no; s.fournisseur = RC[0].fournisseur; }
+        if (benR) s.deviseRecue = dFa;
+        if (src.no) { s.facture = RC[0].no; s.fournisseur = RC[0].fournisseur; s.montant = srcM(RC[0]); s.recu = benR ? nb(REG[RC[0].no].mt) : 0; }
+        else { s.reglements = RC.map(function (f) { return { facture: f.no, montant: srcM(f), recu: benR ? nb(REG[f.no].mt) : 0 }; }); s.facture = RC[0].no; s.fournisseur = RC[0].fournisseur; }
       }
       if (estAvance()) s.facture = "";
       // 🧾 Impôt / commission liée aux impôts : repère dans l'objet (lu par la Répartition dans Base)
