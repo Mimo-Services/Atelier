@@ -51,6 +51,11 @@
   /* Écrans secondaires */
   .carte { background: var(--tuile); border: 1px solid var(--bord); border-radius: 14px; padding: 12px 14px; margin-top: 12px; line-height: 1.45; }
   .carte h3 { margin: 0 0 6px; font-size: 16px; }
+  .vg { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; border-radius: 8px; background: var(--fond); border: 1px solid var(--bord); overflow: hidden; vertical-align: middle; position: relative; }
+  .vg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .vgRetire .vg { opacity: .35; filter: grayscale(1); }
+  .vgRetire .vg::after { content: ""; position: absolute; left: -10%; top: 50%; width: 120%; border-top: 3px solid #ff5252; transform: rotate(-35deg); }
+  .vgRetire small, .vgRetire span { text-decoration: line-through; }
   .info { font-size: 14px; color: var(--doux); }
   .ko { background: #3a1f1f; border-color: #8e2a2a; color: #ffd0d0; }
   .att { background: #3a2f1a; border-color: #7a5410; }

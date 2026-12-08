@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-08 QJ";
+  var VERSION_APP = "2026-12-08 QL";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -6384,7 +6384,7 @@
     if ($("abPx")) $("abPx").onclick = function () { AUD.du = AUD.au = ""; AUD.res = null; afficherAudit(); };
     $("abGo").onclick = function () {
       if (!AUD.compte) { alert("⛔ Choisissez le compte bancaire du relevé."); return; }
-      var perso = !!(AUD.du || AUD.au), memo = !AUD.lignes;
+      var perso = !!(AUD.du || AUD.au), memo = !AUD.lignes || (perso && !audLignesPeriode().length);   // fichier choisi sans ligne dans la période : relevés en mémoire
       if (memo) { var tidM = tacheNouvelle("audit", "Audit du compte", AUD.compte + " (mémoire)"); $("abGo").disabled = true; $("abGo").textContent = "⏳ Relevés en mémoire, puis comparaison…";
         api({ api: "audit", op: "analyser", tache: tidM, compte: AUD.compte, depuisMemoire: true, du: AUD.du, au: AUD.au }, 360000).then(function (r) { tacheTerminee(tidM);
           if (r.manque) {   // relevés manquants : explication claire + audit possible sur la partie couverte
