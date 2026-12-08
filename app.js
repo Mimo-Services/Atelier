@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-07 QH";
+  var VERSION_APP = "2026-12-08 QI";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1400,7 +1400,7 @@
     var h = "<div class='carte'><h3>💰 Finances</h3><div class='info'>" + esc(F.agent) + (F.role ? " · valideur " + esc(F.role) : F.comptable ? " · comptable (lecture)" : "") + " · données du " + dateCourte(F.recu || F.genere) + "</div>" +
       "<div class='ligne'><button class='bouton' id='fnNouv'>➕ Nouvelle demande</button><button class='bouton second' id='fnFour'>🏭 Fournisseurs</button><button class='bouton second' id='fnUsg'>📁 Achats par projet</button></div>" +
       (F.role || F.comptable ? "<div class='ligne'><button class='bouton second' id='fnSol'>📊 Soldes</button><button class='bouton second' id='fnIc'>🔁 Inter-sociétés</button></div>" : "") +
-      (F.suiviAchat || F.comptable ? "<button class='bouton second' id='fnAch'>📦 Suivi des achats (" + ((F.achat && F.achat.ouverts) || []).length + ")</button>" : "") +
+
       "<div class='onglets' style='margin-top:10px'>" + [["traiter", "À traiter (" + finNbOuvertes() + (finNbATraiter() ? " · 👉 " + finNbATraiter() : "") + ")"], ["miennes", "Mes demandes"]].concat(F.role || F.comptable ? [["toutes", "Toutes"]] : [])
         .map(function (o) { return "<button data-f='" + o[0] + "' class='" + (FIN.filtre === o[0] ? "actif" : "") + "' style='border-radius:10px;border-bottom:1px solid var(--bord)'>" + o[1] + "</button>"; }).join("") + "</div>" +
       "<input id='fnCherche' placeholder='Rechercher (n°, fournisseur, objet…)' style='margin-top:8px'></div>" +
@@ -1431,7 +1431,7 @@
     $("fnNouv").onclick = function () { formulaireFin(null); };
     if ($("fnUsg")) $("fnUsg").onclick = function () { afficherAchatsUsage(); };
     $("fnFour").onclick = afficherFournisseurs;
-    if ($("fnAch")) $("fnAch").onclick = function () { afficherSuiviAchats(); };
+
     if ($("fnSol")) $("fnSol").onclick = function () { afficherSoldes("fournisseurs"); };
     if ($("fnExp")) $("fnExp").onclick = exporterFin;
     if ($("fnIc")) $("fnIc").onclick = afficherInterco;
@@ -2749,7 +2749,7 @@
           ((T.precompte || 0) ? "<tr><td>dont précompte TVA (retenu par l'administration)</td><td style='text-align:right'>" + gnf(T.precompte) + "</td></tr>" : "") +
           "<tr><td>Charges HT (" + (T.nbCh || 0) + " achat(s) justifié(s))</td><td style='text-align:right'><b>" + gnf(T.chHT || 0) + "</b></td></tr>" +
           "<tr><td>TVA déductible</td><td style='text-align:right'>" + gnf(T.tvaDeductible || 0) + "</td></tr>" +
-          "<tr><td><b>TVA nette</b></td><td style='text-align:right'><b>" + gnf(T.tvaNette || 0) + " GNF</b></td></tr>" + (T.horsGnf ? "<tr><td colspan='2' class='info'>" + T.horsGnf + " recouvrement(s) hors GNF listé(s) à part (hors total).</td></tr>" : "") + "</table>" +
+          "<tr><td><b>TVA nette à reverser</b><div class='info' style='margin:0'>collectée − précompte − déductible</div></td><td style='text-align:right'><b>" + gnf((T.tvaCollectee || 0) - (T.precompte || 0) - (T.tvaDeductible || 0)) + " GNF</b></td></tr>" + (T.horsGnf ? "<tr><td colspan='2' class='info'>" + T.horsGnf + " recouvrement(s) hors GNF listé(s) à part (hors total).</td></tr>" : "") + "</table>" +
           "<div class='ligne' style='flex-wrap:wrap;gap:6px'>" + (x.ca ? "<a class='bouton second' style='width:auto;flex:0 0 auto;margin:0;text-decoration:none' target='_blank' rel='noopener' href='" + esc(x.ca) + "'>📈 Chiffre d'affaires</a>" : "") +
           (x.charges ? "<a class='bouton second' style='width:auto;flex:0 0 auto;margin:0;text-decoration:none' target='_blank' rel='noopener' href='" + esc(x.charges) + "'>🧾 Charges</a>" : "") +
           (x.dossier ? "<a class='bouton second' style='width:auto;flex:0 0 auto;margin:0;text-decoration:none' target='_blank' rel='noopener' href='" + esc(x.dossier) + "'>📁 Dossier</a>" : "") + "</div>" +
@@ -5637,6 +5637,10 @@
     if (S.stockv && droitStockVal()) (S.stockv.sorties || []).filter(function (x) { return x.statut === "En attente"; }).forEach(function (x) {
       L.push({ rub: "📦", t: x.no + " · sortie de stock", s: x.resume + " · " + x.agent, moi: !!S.stockv.direction, et: "Sorties à valider", q: x.saisi, ouvrir: function () { afficherStockVal(x.no); } });
     });
+    if (S.fin && (S.fin.suiviAchat || S.fin.comptable) && S.fin.achat) (S.fin.achat.ouverts || []).forEach(function (o) {   // 🚚 suivi des achats : rubrique à part
+      L.push({ rub: "🚚", t: o.desig + " [" + o.id + "]", s: "Qté " + o.qte + (o.qteLivree ? " · livrée " + o.qteLivree : "") + (o.tracking ? " · " + o.tracking : "") + (o.revient ? " · revient " + gnf(o.revient) + " GNF" : ""),
+        moi: !!S.fin.suiviAchat, et: o.statut || "Payé", q: o.date || 0, ouvrir: function () { majAchat(o); } });
+    });
     if (S.mis && droitMis()) { var M = S.mis, fin = misAuj() + 86400000;
       M.missions.filter(function (m) { return misOuv(m) && ((misPour(m, M.agent) && m.statut !== "À clôturer" && m.echeance && m.echeance < fin && !misVu(m)) || (M.direction && m.statut === "À clôturer")); }).forEach(function (m) {
         L.push({ rub: "🎯", t: m.titre, s: (m.statut === "À clôturer" ? "Signalée terminée : à clôturer" : "Échéance " + jourLib(m.echeance)) + " · " + m.assignes.join(", "), moi: true, et: m.statut === "À clôturer" ? "À clôturer" : "Échéance proche", q: m.echeance || 0, mis: m, ouvrir: function () { afficherMis(); ficheMis(m.id); } });
@@ -5701,7 +5705,7 @@
   }
   var CLOCHE = { onglet: "resoudre", ouv: {} };
   // « À résoudre » par rubrique ; salaires automatiques d'un même mois et même étape regroupés en une ligne.
-  var RUBS_NOTIF = [["💵", "Paie RH"], ["💰", "Finances"], ["👥", "RH"], ["📦", "Magasins · sorties de stock"], ["🎯", "Missions"], ["🤝", "Commercial"]];
+  var RUBS_NOTIF = [["💵", "Paie RH"], ["💰", "Finances"], ["🚚", "Suivi des achats"], ["👥", "RH"], ["📦", "Magasins · sorties de stock"], ["🎯", "Missions"], ["🤝", "Commercial"]];
   function groupesNotifs(A) {
     var MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
     return RUBS_NOTIF.map(function (rb) {
