@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-08 QI";
+  var VERSION_APP = "2026-12-08 QJ";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -6142,7 +6142,7 @@
           (E.interrompu ? "<button class='bouton' id='ahRep' style='width:auto;margin:0'>▶️ Reprendre la réanalyse</button>" : "") +
           (E.comptes.some(function (c) { return c.depot && !/^(Sans relevé|Aucun mouvement)$/.test(c.depot.statut); }) ? "<button class='bouton second' id='ahTous' style='width:auto;margin:0'>🔄 " + (E.interrompu ? "Tout réanalyser depuis le début" : "Réanalyser tous les relevés de la semaine") + "</button>" : "") + "</div>" +
           (E.interrompu ? "<div class='info' style='margin:6px 0 0;color:#ffb74d'>⏹ Réanalyse interrompue : " + E.interrompu + " relevé(s) déjà réanalysé(s), résultats gardés. Reprenez-la quand vous voulez ; sinon elle reprendra toute seule cette nuit.</div>" : "")) + "</div>";
-        h += E.comptes.map(function (c, i) { var d = c.depot, st = !d ? "⏳ à déposer" : d.statut === "Sans relevé" ? "⏭️ sans relevé" : d.statut === "Aucun mouvement" ? "🚫 aucun mouvement (audité)" : d.statut === "Déposé" ? "📄 déposé, en attente d'audit" : d.statut === "Erreur" ? "⛔ erreur" : audACorr(d) ? "<b style='color:#ff8a80'>⚠️ " + (d.anomalies ? audNbAnom(d) + " anomalie(s) à corriger" : "à corriger (↻ réanalyser pour le détail)") + "</b>" : "✅ " + d.statut.toLowerCase();
+        h += E.comptes.map(function (c, i) { var d = c.depot, st = !d ? "⏳ à déposer" : d.statut === "Sans relevé" ? "⏭️ sans relevé" : d.statut === "Aucun mouvement" ? "🚫 aucun mouvement (audité)" : d.statut === "Déposé" ? "📄 déposé, en attente d'audit" : d.statut === "Erreur" ? "⛔ erreur" : audACorr(d) ? "<b style='color:#ff8a80'>⚠️ " + (d.anomalies ? (audNbAnom(d) ? audNbAnom(d) + " anomalie(s) à corriger" : (d.anomalies.recurrents ? d.anomalies.recurrents + " prélèvement(s) récurrent(s) à inscrire · " : "") + "écart " + gnf(d.anomalies.ecart || 0) + " à expliquer") : "à corriger (↻ réanalyser pour le détail)") + "</b>" : "✅ " + d.statut.toLowerCase();
           if (!d && c.aJour) st = "✅ à jour (audité jusqu'au " + fr(String(c.auditDu ? (function () { var x = new Date(c.auditDu + "T12:00:00"); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); })() : "")) + ")";
           var aCor = audACorr(d), SP = audSuspensDe(E, c.nom);
           return "<div class='carte'" + (aCor || SP.length ? " style='border-color:#c62828'" : "") + "><div class='ligne' style='justify-content:space-between'><b>🏦 " + esc(c.nom) + "</b><span class='info' style='margin:0'>" + st + "</span></div>" +
