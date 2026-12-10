@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-10 QN";
+  var VERSION_APP = "2026-12-10 QP";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3097,14 +3097,22 @@
   }
   function cbDate(s) { var m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0; }
   // 💸 Billet → Finances › Paiement RH, motif prise en charge non médicale ; « [CB-…] » dans l'objet relie le paiement au billet.
-  function payerBillet(x) {
-    var ouvrir = function () {
-      formulaireFin({ type: "Paiement RH", personnel: x.personnel, motifRH: "PRISE EN CHARGE NON MEDICALE (RH)",
-        objet: "Billet d'avion" + (x.compagnie ? " " + x.compagnie : "") + (x.billet ? " n° " + x.billet : "") + " — " + x.personnel + (x.allerVers ? " vers " + x.allerVers : "") + (x.du ? " (départ " + jourFr(x.du) + ")" : "") + " [" + x.no + "]" });
-    };
+  // 💸 Billets / frais de modification → Achat fournisseur (agence de voyages, devise de sa facture, ex. TND) ; « [CB-…] » dans l'objet relie le paiement.
+  //    Agence, devise et catégorie reprises du dernier paiement de billet.
+  function cbSrcFin(objet) {
+    var F = S.fin || {}, D = (F.demandes || []).filter(function (d) { return /\[CB-\d{4}-\d+/.test(String(d.objet || "")) && d.fournisseur && ["Refusée", "Annulée"].indexOf(d.statut) < 0; }).sort(function (a, b) { return (b.date || 0) - (a.date || 0); })[0];
+    var cat = (F.categories || []).filter(function (c) { return /billet/i.test(c); })[0] || (D && D.categorie) || "Prestation";
+    return { type: "Règlement fournisseur", op: "Achat comptant", categorie: D && D.categorie ? D.categorie : cat, objet: objet, fournisseur: D ? D.fournisseur : "", deviseRecue: D && D.deviseRecue ? D.deviseRecue : "TND", refFacture: " " };
+  }
+  function cbOuvrirFin(objet) {
+    var ouvrir = function () { formulaireFin(cbSrcFin(objet)); };
     if (S.fin) { ouvrir(); return; }
     rafraichirFin().then(function () { if (S.fin) ouvrir(); else afficherRH(); }, function () { alert("⛔ Finances indisponible (réseau) : le paiement se fera depuis la fiche du billet."); afficherRH(); });
   }
+  function payerBillet(x) {
+    cbOuvrirFin("Billet d'avion" + (x.compagnie ? " " + x.compagnie : "") + (x.billet ? " n° " + x.billet : "") + " — " + x.personnel + (x.allerVers ? " vers " + x.allerVers : "") + (x.du ? " (départ " + jourFr(x.du) + ")" : "") + " [" + x.no + "]");
+  }
+
   function cbPayLib(x) {
     var P = x.pay || []; if (!P.length) return x.dejaPaye ? "<span style='color:#2e7d32'>✅ déjà payé</span>" : "<span style='color:#c62828'>non payé</span>";
     return (x.dejaPaye ? "<span style='color:#2e7d32'>✅ déjà payé</span><br>" : "") + P.map(function (p) { return "💸 " + esc(p.no) + " · " + esc(p.statut) + (p.montant ? " · " + gnf(p.montant) + " " + esc(p.devise) : ""); }).join("<br>");
@@ -3121,12 +3129,9 @@
   }
   function payerElement(e) {
     if (!e.m) { payerBillet(e.x); return; }
-    var x = e.x, ouvrir = function () {
-      formulaireFin({ type: "Paiement RH", personnel: x.personnel, motifRH: "PRISE EN CHARGE NON MEDICALE (RH)",
-        objet: "Modification billet d'avion" + (x.compagnie ? " " + x.compagnie : "") + (x.billet ? " n° " + x.billet : "") + " — " + x.personnel + " (" + e.m.id + ") [" + e.cle + "]" });
-    };
-    if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); });
+    var x = e.x; cbOuvrirFin("Modification billet d'avion" + (x.compagnie ? " " + x.compagnie : "") + (x.billet ? " n° " + x.billet : "") + " — " + x.personnel + " (" + e.m.id + ") [" + e.cle + "]");
   }
+
   // Coût total = prix du billet + frais des modifications validées (par devise).
   function cbCoutLib(x, l) {
     var V = (x.modifs || []).filter(function (m) { return m.statut === "Validé" && m.frais > 0; }); if (!V.length) return "";
@@ -3170,7 +3175,7 @@
       "<label>Raison</label><input id='cbNc' placeholder='ex. travaux SGG en cours'>" + champFichiers("cbNf").replace("Photos / PDF", "🎫 Billet modifié ou facture de l'agence (photo ou PDF) — obligatoire") + "<button class='bouton' id='cbNo'>✈️ Enregistrer la modification</button>") +
       (R.finances && cbAPayer(R).length ? "<button class='bouton second' id='cbPay'>💸 Demande Finances (paiement)</button>" : "");
       (R.finances && (!(x.pay || []).length || x.dejaPaye) ? "<button class='bouton second' id='cbPay'>💸 Demande Finances (paiement du billet)</button>" : "");
-    if (["En attente DG", "Validé"].indexOf(x.statut) >= 0) A += "<div class='ligne' style='margin-top:8px'><button class='bouton second' id='cbE'>✏️ Modifier</button>" + (x.statut !== "Validé" || dg ? "<button class='bouton second' id='cbA'>🗑️ Annuler</button>" : "") + "</div>";
+    if (["En attente DG", "Validé"].indexOf(x.statut) >= 0) A += "<div class='ligne' style='margin-top:8px'><button class='bouton second' id='cbE'>✏️ Corriger la saisie</button>" + (x.statut !== "Validé" || dg ? "<button class='bouton second' id='cbA'>🗑️ Annuler</button>" : "") + "</div>";
     $("cbAct").innerHTML = A || "<div class='info'>Aucune action.</div>";
     $("cbF").onclick = function () { CBV.fiche = ""; afficherRH(); };
     var fini = function () { CBV.fiche = x.no; };
@@ -3204,8 +3209,7 @@
         if (!L.length) { alert("⛔ Cochez au moins un élément."); return; }
         if (L.length === 1) { payerElement(L[0]); return; }
         var obj = "Billets d'avion — " + L.map(function (e) { return e.x.personnel + (e.m ? " (modification" + (e.x.billet ? " billet n° " + e.x.billet : "") + ")" : e.x.billet ? " (n° " + e.x.billet + ")" : ""); }).join(", ") + " " + L.map(function (e) { return "[" + e.cle + "]"; }).join(" ");
-        var ouvrir = function () { formulaireFin({ type: "Achat fournisseur", categorie: "Prestation", objet: obj }); };
-        if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); });
+        cbOuvrirFin(obj);
       };
     };
   }
