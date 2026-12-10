@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-10 QP";
+  var VERSION_APP = "2026-12-10 QR";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1990,6 +1990,11 @@
       A.insertAdjacentHTML("beforeend", "<div class='carte'><button class='bouton second' id='fnExMod'>✏️ " + (role === "DG" ? "Modifier l'opération" : "Demander une modification au DG") + "</button><div class='info'>" +
         (role === "DG" ? "Tout est modifiable (type, catégorie, impôt, achat suivi / stock, compte, montant, pièces…) : l'écriture de Base est réécrite à la même date." : "Tout est modifiable ; le DG reçoit la comparaison Avant / Maintenant et l'écriture de Base est corrigée à son acceptation.") + "</div></div>");
       $("fnExMod").onclick = function () { var c = JSON.parse(JSON.stringify(d)); c.apresExec = true; formulaireFin(c); };
+      if (role === "Walid") {   // 🗑️ annulation d'une exécution (doublon, erreur) : demandée au DG, qui retire l'écriture de Base en acceptant
+        A.insertAdjacentHTML("beforeend", "<div class='carte'><button class='bouton second' id='fnExAnn' style='color:#ff8a80'>🗑️ Demander l'annulation au DG</button><div class='info'>Doublon, erreur… À l'acceptation du DG, la demande passe « Annulée » et son écriture est retirée de Base.</div></div>");
+        $("fnExAnn").onclick = function () { var m = prompt("Annulation de l'exécution de " + d.no + " (" + gnf(d.montant) + " " + (d.devise || "GNF") + ") : motif ?"); if (m === null) return; if (!m.trim()) { alert("⛔ Motif obligatoire."); return; }
+          envoyerFin("proposerAnnul", { no: d.no, version: d.version, commentaire: m.trim() }, "Annulation demandée " + d.no, d.no); };
+      }
     }
     if (role === "DG" && d.statut === "Exécutée" && DX.length) {} else
     if (role === "DG" && d.statut === "Exécutée") {   // DG : annulation d'une exécution (doublon non détecté, erreur), écriture retirée de Base
@@ -3050,7 +3055,8 @@
       h += "<div class='ligne'><div><label>Compagnie</label><input id='cfCo' value='" + esc(x.compagnie || "") + "'></div><div><label>N° du billet</label><input id='cfNb' value='" + esc(x.billet || "") + "'></div><div><label>Émis le</label><input id='cfEm' type='date' value='" + cbIso(x.emis || Date.now()) + "'></div></div>" +
         "<div class='ligne'><div><label>✈️ Aller vers</label><select id='cfAv'>" + vOpts(av0) + "</select><input id='cfAvA' placeholder='Ville' style='display:none;margin-top:6px'></div><div><label>Date de départ</label><input id='cfDu' type='date' value='" + cbIso(x.du) + "'></div></div>" +
         "<div class='ligne'><div><label>↩️ Retour vers</label><select id='cfRv'>" + vOpts(rv0) + "</select><input id='cfRvA' placeholder='Ville' style='display:none;margin-top:6px'></div><div><label>Date de retour <small>(vide = ouvert)</small></label><input id='cfAu' type='date' value='" + cbIso(x.au) + "'></div></div>" +
-        "<div id='cfV' class='info'></div>" + champFichiers("cfPj").replace("Photos / PDF", "🎫 Billet (photo ou PDF) — obligatoire") + ((x.pieces || []).length ? "<div class='info'>Déjà joint : " + x.pieces.length + " pièce(s).</div>" : "") +
+        "<div id='cfV' class='info'></div>" + champFichiers("cfPj").replace("Photos / PDF", "🎫 Billet (photo ou PDF) — obligatoire") + ((x.pieces || []).length ? "<div style='display:flex;flex-wrap:wrap;gap:10px;margin:6px 0'>" + x.pieces.map(function (pc) { return "<label class='dmPj' style='font-weight:400;display:flex;flex-direction:column;align-items:center;gap:4px;max-width:130px;cursor:pointer'>" + vgHtml("cb", x.no, pc, 96) +
+        "<span style='font-size:11px;word-break:break-all;text-align:center'>" + esc(String(pc.nom || "").replace(x.no + " ", "")) + "</span><span><input type='checkbox' class='cfRt' data-id='" + esc(pc.id) + "' style='width:auto'> retirer</span></label>"; }).join("") + "</div>" : "") +
         "<label>💸 Paiement du billet</label><select id='cfPay'><option value='payer'" + (x.dejaPaye ? "" : " selected") + ">" + (x.no ? "À payer / payé via Finances" : "À payer → ouvrir Finances après l'enregistrement") + "</option><option value='deja'" + (x.dejaPaye ? " selected" : "") + ">Déjà payé</option></select>" +
         "<div class='info' id='cfPayI'></div>";
     }
@@ -3058,6 +3064,7 @@
     h += "<label>Commentaire</label><input id='cfCm' value='" + esc(x.com || "") + "'><div class='ligne'><button class='bouton' id='cfOk'>✅ Enregistrer</button><button class='bouton second' id='cfX'>Annuler</button></div></div>";
     C.innerHTML = h;
     if ($("cfPjPh")) lierFichiers("cfPj");
+    Array.prototype.forEach.call(document.querySelectorAll(".cfRt"), function (c) { c.onchange = function () { c.closest(".dmPj").classList.toggle("vgRetire", c.checked); }; });
     function v(id) { return $(id) ? $(id).value.trim() : ""; }
     function vu(id, ok) { if ($(id)) $(id).style.display = ok ? "" : "none"; }
     function ville(id) { return v(id) === "__autre" ? v(id + "A") : v(id); }
@@ -3087,7 +3094,8 @@
         d.compagnie = v("cfCo"); d.billet = v("cfNb"); d.emis = v("cfEm"); d.allerVers = ville("cfAv"); d.retourVers = ville("cfRv"); d.fichiers = FICH.cfPj || []; d.dejaPaye = v("cfPay") === "deja";
         if (!d.allerVers) { alert("⛔ Indiquez la ville de l'aller."); return; }
         if (!d.du) { alert("⛔ Indiquez la date de départ."); return; }
-        if (!d.fichiers.length && !(x.pieces || []).length) { alert("⛔ Joignez le billet (photo ou PDF)."); return; }
+        d.retirer = Array.prototype.filter.call(document.querySelectorAll(".cfRt"), function (c) { return c.checked; }).map(function (c) { return c.getAttribute("data-id"); });
+        if (!d.fichiers.length && (x.pieces || []).length - d.retirer.length <= 0) { alert("⛔ Joignez le billet (photo ou PDF)."); return; }
       }
       if (t === "Droit") { d.debut = v("cfDu"); d.report = v("cfRe"); }
       CBV.form = "";
@@ -3145,7 +3153,7 @@
     return "<div class='carte pleine'><h3>✈️ Modifications du billet</h3>" + M.map(function (m) {
       var col = m.statut === "Validé" ? "#2e7d32" : m.statut === "Refusé" ? "#c62828" : "#e65100";
       return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between'><b>" + esc(m.id) + " · " + dateCourte(m.q) + " · " + esc(m.a) + "</b><span style='color:" + col + ";font-weight:700'>" + esc(m.statut) + "</span></div>" +
-        "<div style='font-size:13px'>✈️ Aller : " + d2(m.du, m.nDu) + " · ↩️ Retour : " + d2(m.au, m.nAu) + "</div>" +
+        "<div style='font-size:13px'>✈️ Aller : " + (m.nAv && m.nAv !== m.av ? "<s>vers " + esc(m.av || "—") + "</s> → <b>vers " + esc(m.nAv) + "</b> · " : "") + d2(m.du, m.nDu) + " · ↩️ Retour : " + (m.nRv && m.nRv !== m.rv ? "<s>vers " + esc(m.rv || "—") + "</s> → <b>vers " + esc(m.nRv) + "</b> · " : "") + d2(m.au, m.nAu) + "</div>" +
         "<div style='font-size:13px'>Frais : " + (m.frais ? "<b>" + gnf(m.frais) + " " + esc(m.devise) + "</b> · " + (m.dejaPaye ? "<span style='color:#2e7d32'>✅ déjà payé</span>" : (m.pay || []).length ? m.pay.map(function (p) { return "💸 " + esc(p.no) + " · " + esc(p.statut); }).join(", ") : m.statut === "Validé" ? "<span style='color:#c62828'>non payé</span>" : "—") : "aucun") + "</div>" +
         (m.com ? "<div class='info' style='margin:0'>" + esc(m.com) + "</div>" : "") + (m.decision && m.decision.c ? "<div class='info' style='margin:0'>Décision : " + esc(m.decision.c) + "</div>" : "") +
         (m.statut === "En attente DG" && dg ? "<input id='cbMc' placeholder='Motif (obligatoire pour refuser)'><div class='ligne'><button class='bouton' data-cbmv='" + esc(m.id) + "' data-cbmd='valider' style='background:var(--vert)'>✅ Valider la modification</button><button class='bouton alerte' data-cbmv='" + esc(m.id) + "' data-cbmd='refuser'>⛔ Refuser</button></div>" : "") + "</div>";
@@ -3168,7 +3176,9 @@
     if (x.statut === "En attente DG" && dg) A += "<h3>Décision</h3><input id='cbCm' placeholder='Motif (obligatoire pour refuser)'><div class='ligne'><button class='bouton' id='cbV' style='background:var(--vert)'>✅ Valider</button><button class='bouton alerte' id='cbR'>⛔ Refuser</button></div>";
     var modAtt = (x.modifs || []).some(function (m) { return m.statut === "En attente DG"; });
     if (x.type === "Billet" && x.statut === "Validé") A += (modAtt ? "<div class='info'>⏳ Une modification attend la décision du DG.</div>" :
-      "<h3>✈️ Modifier le billet</h3><div class='info' style='margin-top:0'>Changement de date chez l'agence : nouvelles dates + frais de modification (ajoutés au coût du billet).</div>" +
+      "<h3>✈️ Modifier le billet</h3><div class='info' style='margin-top:0'>Changement chez l'agence (destination, dates) + frais / pénalités (ajoutés au coût du billet).</div>" +
+      "<div class='ligne'><div><label>✈️ Aller vers</label><select id='cbMav'>" + (R.cb.villes || ["Tunis", "Conakry"]).map(function (vi) { return "<option" + (vi === x.allerVers ? " selected" : "") + ">" + esc(vi) + "</option>"; }).join("") + "</select></div>" +
+        "<div><label>↩️ Retour vers</label><select id='cbMrv'>" + (R.cb.villes || ["Tunis", "Conakry"]).map(function (vi) { return "<option" + (vi === x.retourVers ? " selected" : "") + ">" + esc(vi) + "</option>"; }).join("") + "</select></div></div>" +
       "<div class='ligne'><div><label>Nouvel aller</label><input id='cbMdu' type='date' value='" + cbIso(x.du) + "'></div><div><label>Nouveau retour</label><input id='cbNr' type='date' value='" + cbIso(x.au) + "'></div></div>" +
       "<div class='ligne'><div><label>Frais de modification</label><input id='cbMf' inputmode='decimal' placeholder='0 si gratuit'></div><div><label>Devise</label><select id='cbMd'>" + ["TND", "EUR", "USD", "GNF"].map(function (dv) { return "<option" + (dv === (x.devise && x.devise !== "GNF" ? x.devise : "TND") ? " selected" : "") + ">" + dv + "</option>"; }).join("") + "</select></div></div>" +
       "<label style='font-weight:400'><input type='checkbox' id='cbMp' style='width:auto'> Frais déjà payés hors DuoCore</label>" +
@@ -3187,9 +3197,9 @@
       var fr = parseFloat(String($("cbMf").value || "0").replace(/\s/g, "").replace(",", ".")) || 0;
       if (!$("cbMdu").value) { alert("⛔ Indiquez la date de l'aller."); return; }
       if ($("cbNr").value && $("cbNr").value < $("cbMdu").value) { alert("⛔ Le retour doit suivre l'aller."); return; }
-      if ($("cbMdu").value === cbIso(x.du) && $("cbNr").value === cbIso(x.au) && !fr) { alert("⛔ Changez une date ou indiquez les frais de modification."); return; }
+      if ($("cbMdu").value === cbIso(x.du) && $("cbNr").value === cbIso(x.au) && $("cbMav").value === x.allerVers && $("cbMrv").value === x.retourVers && !fr) { alert("⛔ Changez une date, une destination ou indiquez les frais de modification."); return; }
       if (!(FICH.cbNf || []).length) { alert("⛔ Joignez le billet modifié ou la facture de l'agence (photo ou PDF)."); return; }
-      envoyerRH("cbModifier", { no: x.no, version: x.version, du: $("cbMdu").value, au: $("cbNr").value, frais: fr, devise: $("cbMd").value, dejaPaye: $("cbMp").checked, commentaire: $("cbNc").value, fichiers: FICH.cbNf }, "Modification " + x.no); };
+      envoyerRH("cbModifier", { no: x.no, version: x.version, allerVers: $("cbMav").value, retourVers: $("cbMrv").value, du: $("cbMdu").value, au: $("cbNr").value, frais: fr, devise: $("cbMd").value, dejaPaye: $("cbMp").checked, commentaire: $("cbNc").value, fichiers: FICH.cbNf }, "Modification " + x.no); };
     Array.prototype.forEach.call(C.querySelectorAll("[data-cbmv]"), function (b) { b.onclick = function () {
       var ok = b.getAttribute("data-cbmd") === "valider", cm = $("cbMc") ? $("cbMc").value.trim() : "";
       if (!ok && !cm) { alert("⛔ Motif du refus."); return; }
