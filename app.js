@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-10 QR";
+  var VERSION_APP = "2026-12-10 QS";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3143,9 +3143,12 @@
   // Coût total = prix du billet + frais des modifications validées (par devise).
   function cbCoutLib(x, l) {
     var V = (x.modifs || []).filter(function (m) { return m.statut === "Validé" && m.frais > 0; }); if (!V.length) return "";
-    var T = {}; if (x.prix) T[x.devise] = x.prix; V.forEach(function (m) { T[m.devise] = (T[m.devise] || 0) + m.frais; });
+    // Billet : montants réellement payés (Finances, hors factures groupées partagées) ; à défaut, prix saisi.
+    var T = {}, P = (x.pay || []).filter(function (p) { return !p.groupe && p.montant > 0 && !/Annul|Refus/.test(p.statut || ""); }), grp = (x.pay || []).some(function (p) { return p.groupe; });
+    if (P.length) P.forEach(function (p) { T[p.devise || "GNF"] = (T[p.devise || "GNF"] || 0) + p.montant; }); else if (x.prix) T[x.devise] = x.prix;
+    V.forEach(function (m) { T[m.devise] = (T[m.devise] || 0) + m.frais; });
     return l("Modifications", V.map(function (m) { return "+" + gnf(m.frais) + " " + esc(m.devise) + " (" + esc(m.id) + ")"; }).join(" · ")) +
-      l("<b>Coût total</b>", "<b>" + Object.keys(T).map(function (k) { return gnf(Math.round(T[k] * 1000) / 1000) + " " + esc(k); }).join(" + ") + "</b>");
+      l("<b>Coût total</b>", "<b>" + Object.keys(T).map(function (k) { return gnf(Math.round(T[k] * 1000) / 1000) + " " + esc(k); }).join(" + ") + "</b>" + (grp ? " <small>(+ part d'une facture groupée)</small>" : ""));
   }
   function cbModifsHtml(x, dg) {
     var M = x.modifs || []; if (!M.length) return "";
