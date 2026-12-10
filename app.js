@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-08 QL";
+  var VERSION_APP = "2026-12-10 QN";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1986,7 +1986,13 @@
         envoyerFin("annulerExec", { no: d.no, commentaire: m.trim() }, "Annulation exécution " + d.no, d.no);
       };
     }
-    else if (role === "DG" && d.statut === "Exécutée") {   // DG : annulation d'une exécution (doublon non détecté, erreur), écriture retirée de Base
+    if ((role === "DG" || role === "Walid") && d.statut === "Exécutée" && d.type !== "Opération constatée" && !(d.proposition && !d.proposition.etat) && !d.groupe) {   // ✏️ après exécution : DG direct, Walid → demande au DG
+      A.insertAdjacentHTML("beforeend", "<div class='carte'><button class='bouton second' id='fnExMod'>✏️ " + (role === "DG" ? "Modifier l'opération" : "Demander une modification au DG") + "</button><div class='info'>" +
+        (role === "DG" ? "Tout est modifiable (type, catégorie, impôt, achat suivi / stock, compte, montant, pièces…) : l'écriture de Base est réécrite à la même date." : "Tout est modifiable ; le DG reçoit la comparaison Avant / Maintenant et l'écriture de Base est corrigée à son acceptation.") + "</div></div>");
+      $("fnExMod").onclick = function () { var c = JSON.parse(JSON.stringify(d)); c.apresExec = true; formulaireFin(c); };
+    }
+    if (role === "DG" && d.statut === "Exécutée" && DX.length) {} else
+    if (role === "DG" && d.statut === "Exécutée") {   // DG : annulation d'une exécution (doublon non détecté, erreur), écriture retirée de Base
       A.insertAdjacentHTML("beforeend", "<details class='carte'><summary class='info' style='cursor:pointer'>🚫 Annuler cette exécution (doublon, erreur)</summary>" +
         "<div class='info'>La demande passe « Annulée » et son écriture est retirée automatiquement de Base. Walid est prévenu.</div><button class='bouton second' id='fnAnX2' style='color:#ff8a80'>🚫 Annuler l'exécution de " + esc(d.no) + "</button></details>");
       $("fnAnX2").onclick = function () {
@@ -2027,7 +2033,7 @@
     // Proposition de Walid : le DG accepte ou refuse ; tout le monde voit l'état.
     var PR = d.proposition;
     if (PR) {
-      var LIBC = { montant: "Montant", taux: "Taux", mode: "Mode", compte: "Compte", contrepartie: "Vers", beneficiaire: "Bénéficiaire", fournisseur: "Fournisseur", categorie: "Catégorie", objet: "Objet", refFacture: "Réf. facture", echeance: "Échéance", dateEffet: "Date d'effet" };
+      var LIBC = { type: "Type", op: "Opération", achat: "Achat", "impôt": "Impôt", projet: "Projet", personnel: "Personnel", motifRH: "Motif RH", recu: "Montant bénéficiaire", deviseRecue: "Devise bénéficiaire", pourCompte: "Pour le compte de", facture: "Facture", montant: "Montant", taux: "Taux", mode: "Mode", compte: "Compte", contrepartie: "Vers", beneficiaire: "Bénéficiaire", fournisseur: "Fournisseur", categorie: "Catégorie", objet: "Objet", refFacture: "Réf. facture", echeance: "Échéance", dateEffet: "Date d'effet" };
       var devAv = PR.devise ? PR.devise.avant : d.devise, devAp = PR.devise ? PR.devise.apres : d.devise;
       function vx(k, x, ap) { return x === undefined || x === "" ? "—" : k === "montant" ? gnf(x) + " " + (ap ? devAp : devAv) : k === "echeance" || k === "dateEffet" ? (x ? jourFr(x) : "—") : String(x); }
       var tdA = "<td style='color:#c62828;text-decoration:line-through'>", tdN = "<td style='color:#2e7d32;font-weight:700'>";
@@ -2195,7 +2201,7 @@
   function formulaireFin(src) {
     var F = S.fin; src = src || {};
     var A0 = src.achat || {}, AC = F.achat || { categories: [], articles: {}, ouverts: [], typesFrais: [] };
-    $("titre").textContent = src.verser ? "Verser le salaire · " + src.verser : src.no ? "Corriger " + src.no : "Nouvelle demande";
+    $("titre").textContent = src.verser ? "Verser le salaire · " + src.verser : src.apresExec ? (F.role === "DG" ? "Modifier " : "Demander une modification · ") + src.no : src.no ? "Corriger " + src.no : "Nouvelle demande";
     function opts(L, v, vide) { return (vide ? "<option value=''>" + vide + "</option>" : "") + L.map(function (x) { return "<option" + (x === v ? " selected" : "") + ">" + esc(x) + "</option>"; }).join(""); }
     // Opérations constatées : c'est l'audit qui constate (gardé seulement pour corriger une ancienne demande de ce type).
     // Achats et règlements fournisseurs : tout dans « Achat fournisseur » (Paiement : maintenant / plus tard / facture déjà saisie / avance).
@@ -2335,7 +2341,9 @@
         return "<label style='font-weight:400'><input type='checkbox' class='ffAO' value='" + esc(o.libelle) + "' style='width:auto'" + ((A0.articles || []).indexOf(o.libelle) >= 0 ? " checked" : "") + "> " + esc(o.libelle) + "</label>"; }).join("") : "<div class='info'>Aucun achat ouvert.</div>") + "</div></div>" +
       "<div id='ffAFact' class='info'></div><div id='ffAGnf' class='info'></div></div>" +
       "<div id='ffBenB'><label>Bénéficiaire du chèque / virement</label><input id='ffBen' value='" + esc(src.beneficiaire || "") + "'></div>" +
-      champFichiers("ffP") + (src.pieces && src.pieces.length ? "<div class='info'>Déjà jointes : " + src.pieces.length + " pièce(s).</div>" : "") +
+      champFichiers("ffP") + (src.apresExec && (src.pieces || []).length ? "<div style='display:flex;flex-wrap:wrap;gap:10px;margin:6px 0'>" + src.pieces.map(function (x) { return "<label class='dmPj' style='font-weight:400;display:flex;flex-direction:column;align-items:center;gap:4px;max-width:130px;cursor:pointer'>" + vgHtml("fin", src.no, x, 96) +
+        "<span style='font-size:11px;word-break:break-all;text-align:center'>" + esc(x.nom.replace(src.no + " ", "")) + "</span><span><input type='checkbox' class='ffRt' data-id='" + esc(x.id) + "' style='width:auto'> retirer</span></label>"; }).join("") + "</div>"
+        : src.pieces && src.pieces.length ? "<div class='info'>Déjà jointes : " + src.pieces.length + " pièce(s).</div>" : "") +
       (F.role === "DG" && !src.no ? "<div id='ffXB' class='carte' style='margin-top:10px'><h3>💳 Exécution directe (DG)</h3><div class='info'>Votre saisie est validée d'office. Joignez la preuve du paiement : elle est exécutée tout de suite (inscrite dans BASE). Sans preuve, elle reste « À exécuter ».</div>" +
         champFichiers("ffX").replace("Photos / PDF", "Preuve du paiement") + "</div>" : "") +
       "<div id='ffRegle' class='carte' style='margin-top:10px'></div>" +
@@ -2343,6 +2351,8 @@
       "<label>Commentaire</label><input id='ffCom'>" +
       "<button class='bouton' id='ffEnv'>📤 Envoyer</button><div id='ffMsg' class='info' style='white-space:pre-line'></div></div>";
     $("vueListe").innerHTML = h; montrer("vueListe"); lierFichiers("ffP"); if ($("ffXB")) lierFichiers("ffX");
+    Array.prototype.forEach.call(document.querySelectorAll(".ffRt"), function (c) { c.onchange = function () { c.closest(".dmPj").classList.toggle("vgRetire", c.checked); }; });
+    if (src.apresExec) $("vueListe").insertAdjacentHTML("afterbegin", "<div class='carte' style='border-left:4px solid #ef6c00'><h3>✏️ " + esc(src.no) + " · déjà exécutée</h3><div class='info'>" + (F.role === "DG" ? "Modification directe : l'écriture de Base est retirée puis réécrite à la même date (Suivi Achats et stock recalculés)." : "Demande au DG : il verra la comparaison Avant / Maintenant ; l'écriture de Base sera corrigée à son acceptation. Raison obligatoire (Commentaire).") + " Le paiement reste « Payé maintenant ».</div></div>");
     // Ordre de saisie : 1) quoi / à qui (pièce, fournisseur…) → 2) devise et montant du bénéficiaire → 3) sociétés, mode, compte → 4) devise (du compte), taux, montant.
     (function () { var ap = $("ffType");
       ["ffAchatB", "ffOpB", "ffOcB", "ffRhB", "ffFourB", "ffRegB", "ffFactB", "ffDestB", "ffAUdB", "ffAchB", "ffBdvB", "ffEqB", "ffCatB", "ffBenB", "ffObjB", "ffSocRow", "ffPrjB", "ffRefB", "ffModeB", "ffCptZ", "ffRecuB", "ffDevRow", "ffMtB", "ffCrsB", "ffCrsI", "ffChqI"].forEach(function (id) {
@@ -2558,7 +2568,8 @@
       else if (F.role === "Walid" && t !== "Opération constatée") regle = /DG/.test(regle) ? "Walid d'office, puis DG" : "validée d'office (Walid)";
       if ($("ffXB")) vis("ffXB", t !== "Facture d'achat" && t !== "Opération constatée");
       $("ffRegle").innerHTML = "🔐 Validation : <b>" + regle + "</b> · 📷 " + photo + (t !== "Facture d'achat" && t !== "Opération constatée" && F.role !== "DG" ? ((t === "Mouvement de trésorerie" && (op === "Retrait" || op === "Transfert entre caisses")) || (t === "Règlement fournisseur" && mode === "Chèque" && cat === "Commission") || cat === "Commission" ? " · clôture sans autre pièce (le chèque / justificatif joint suffit)" : " · preuve du paiement à joindre après validation" + (t === "Dépense de caisse" ? " (facultative)" : "")) : "");
-      $("ffEnv").textContent = src.verser ? "💰 Verser et clôturer " + src.verser : t === "Opération constatée" ? "📒 Enregistrer" : "📤 Envoyer la demande";
+      $("ffEnv").textContent = src.verser ? "💰 Verser et clôturer " + src.verser : src.apresExec ? (F.role === "DG" ? "💾 Enregistrer la modification (Base réécrite)" : "📤 Envoyer la demande de modification au DG") : t === "Opération constatée" ? "📒 Enregistrer" : "📤 Envoyer la demande";
+      if (src.apresExec) $("ffRegle").innerHTML = "🔐 " + (F.role === "DG" ? "Modification directe (DG) : validations et exécution conservées." : "Modification soumise au DG ; l'opération garde ses validations.");
     }
     ["ffType", "ffPiece", "ffPay", "ffPayS", "ffDest", "ffRegM", "ffRegS", "ffRegP", "ffAvS", "ffOp", "ffOc", "ffDev", "ffSoc", "ffPc", "ffFourC", "ffMode", "ffFact", "ffCpt", "ffCtp", "ffCat", "ffAN", "ffAUs", "ffAUt", "ffACat", "ffACatN", "ffPers", "ffMotRH", "ffPrjI", "ffASt", "ffAMag"].forEach(function (id) { $(id).onchange = maj; });
     $("ffASu").onchange = function () { this.setAttribute("data-t", "1"); maj(); };
@@ -2644,6 +2655,12 @@
         return;
       }
       if (!confirm((t === "Opération constatée" ? "Enregistrer : " : "Envoyer la demande : ") + lib + " · " + gnf(s.montant) + " " + s.devise + " ?")) return;
+      if (src.apresExec) {
+        if (F.role !== "DG" && !String(s.commentaire || "").trim()) { m.textContent = "⛔ Indiquez la raison de la modification (Commentaire)."; return; }
+        envoyerFin("modifierExec", { demande: s, version: src.version, fichiers: FICH.ffP, retirer: Array.prototype.filter.call(document.querySelectorAll(".ffRt"), function (c) { return c.checked; }).map(function (c) { return c.getAttribute("data-id"); }) },
+          (F.role === "DG" ? "Modification " : "Modification demandée ") + src.no, src.no);
+        return;
+      }
       envoyerFin(src.no ? "modifier" : "creer", src.no ? { demande: s, version: src.version, fichiers: FICH.ffP } : { demande: s, fichiers: FICH.ffP, preuves: $("ffXB") && on("ffXB") ? FICH.ffX : [] }, (src.no ? "Correction " + src.no : lib) + " · " + gnf(s.montant) + " " + s.devise, src.no);
     };
   }
@@ -2936,6 +2953,8 @@
     function pousser(x, o) { if (o.cle && x.confirmes && x.confirmes[o.cle]) return; o.no = x.no; if (o.cle && CB_VUS[cbVuCle(o)]) return; A.push(o); }
     CB.liste.forEach(function (x) {
       if (x.statut === "En attente DG") A.push({ niv: 1, t: "⏳ " + x.type + " de " + x.personnel + " en attente de validation (DG)", no: x.no });
+      (x.modifs || []).forEach(function (m) { if (m.statut === "En attente DG") A.push({ niv: 1, t: "⏳ Modification du billet de " + x.personnel + " en attente de validation (DG)", no: x.no });
+        else if (m.statut === "Validé" && m.frais && !m.dejaPaye && !(m.pay || []).length && x.statut === "Validé") A.push({ niv: 2, t: "💸 Frais de modification du billet de " + x.personnel + " à payer (" + gnf(m.frais) + " " + m.devise + ")", no: x.no }); });
       if (x.statut !== "Validé") return;
       [["dep", x.du, x.type === "Congé" ? "🏖️ Congé de " + x.personnel + " (" + x.jours + " j)" : "✈️ Départ de " + x.personnel + (x.allerVers ? " vers " + x.allerVers : "")], ["ret", x.type === "Billet" ? x.au : 0, "↩️ Retour de " + x.personnel + (x.retourVers ? " vers " + x.retourVers : "") + " : à confirmer ou modifier"]].forEach(function (a) {
         if (!a[1]) return; var j = Math.round((cbJ(a[1]) - auj) / 86400000);
@@ -3090,6 +3109,43 @@
     var P = x.pay || []; if (!P.length) return x.dejaPaye ? "<span style='color:#2e7d32'>✅ déjà payé</span>" : "<span style='color:#c62828'>non payé</span>";
     return (x.dejaPaye ? "<span style='color:#2e7d32'>✅ déjà payé</span><br>" : "") + P.map(function (p) { return "💸 " + esc(p.no) + " · " + esc(p.statut) + (p.montant ? " · " + gnf(p.montant) + " " + esc(p.devise) : ""); }).join("<br>");
   }
+  // Éléments à payer : billets validés non payés + frais de modification validés non payés ; clé = tag « [CB-…] » ou « [CB-…-M1] ».
+  function cbAPayer(R) {
+    var L = [];
+    ((R.cb && R.cb.liste) || []).forEach(function (z) {
+      if (z.type !== "Billet" || z.statut !== "Validé") return;
+      if (!(z.pay || []).length && !z.dejaPaye) L.push({ cle: z.no, x: z });
+      (z.modifs || []).forEach(function (m) { if (m.statut === "Validé" && m.frais > 0 && !m.dejaPaye && !(m.pay || []).length) L.push({ cle: z.no + "-" + m.id, x: z, m: m }); });
+    });
+    return L;
+  }
+  function payerElement(e) {
+    if (!e.m) { payerBillet(e.x); return; }
+    var x = e.x, ouvrir = function () {
+      formulaireFin({ type: "Paiement RH", personnel: x.personnel, motifRH: "PRISE EN CHARGE NON MEDICALE (RH)",
+        objet: "Modification billet d'avion" + (x.compagnie ? " " + x.compagnie : "") + (x.billet ? " n° " + x.billet : "") + " — " + x.personnel + " (" + e.m.id + ") [" + e.cle + "]" });
+    };
+    if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); });
+  }
+  // Coût total = prix du billet + frais des modifications validées (par devise).
+  function cbCoutLib(x, l) {
+    var V = (x.modifs || []).filter(function (m) { return m.statut === "Validé" && m.frais > 0; }); if (!V.length) return "";
+    var T = {}; if (x.prix) T[x.devise] = x.prix; V.forEach(function (m) { T[m.devise] = (T[m.devise] || 0) + m.frais; });
+    return l("Modifications", V.map(function (m) { return "+" + gnf(m.frais) + " " + esc(m.devise) + " (" + esc(m.id) + ")"; }).join(" · ")) +
+      l("<b>Coût total</b>", "<b>" + Object.keys(T).map(function (k) { return gnf(Math.round(T[k] * 1000) / 1000) + " " + esc(k); }).join(" + ") + "</b>");
+  }
+  function cbModifsHtml(x, dg) {
+    var M = x.modifs || []; if (!M.length) return "";
+    var d2 = function (a, b) { return a === b ? (a ? jourFr(a) : "ouvert") : "<s>" + (a ? jourFr(a) : "ouvert") + "</s> → <b>" + (b ? jourFr(b) : "ouvert") + "</b>"; };
+    return "<div class='carte pleine'><h3>✈️ Modifications du billet</h3>" + M.map(function (m) {
+      var col = m.statut === "Validé" ? "#2e7d32" : m.statut === "Refusé" ? "#c62828" : "#e65100";
+      return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between'><b>" + esc(m.id) + " · " + dateCourte(m.q) + " · " + esc(m.a) + "</b><span style='color:" + col + ";font-weight:700'>" + esc(m.statut) + "</span></div>" +
+        "<div style='font-size:13px'>✈️ Aller : " + d2(m.du, m.nDu) + " · ↩️ Retour : " + d2(m.au, m.nAu) + "</div>" +
+        "<div style='font-size:13px'>Frais : " + (m.frais ? "<b>" + gnf(m.frais) + " " + esc(m.devise) + "</b> · " + (m.dejaPaye ? "<span style='color:#2e7d32'>✅ déjà payé</span>" : (m.pay || []).length ? m.pay.map(function (p) { return "💸 " + esc(p.no) + " · " + esc(p.statut); }).join(", ") : m.statut === "Validé" ? "<span style='color:#c62828'>non payé</span>" : "—") : "aucun") + "</div>" +
+        (m.com ? "<div class='info' style='margin:0'>" + esc(m.com) + "</div>" : "") + (m.decision && m.decision.c ? "<div class='info' style='margin:0'>Décision : " + esc(m.decision.c) + "</div>" : "") +
+        (m.statut === "En attente DG" && dg ? "<input id='cbMc' placeholder='Motif (obligatoire pour refuser)'><div class='ligne'><button class='bouton' data-cbmv='" + esc(m.id) + "' data-cbmd='valider' style='background:var(--vert)'>✅ Valider la modification</button><button class='bouton alerte' data-cbmv='" + esc(m.id) + "' data-cbmd='refuser'>⛔ Refuser</button></div>" : "") + "</div>";
+    }).join("") + "</div>";
+  }
   function ficheCB(C, R, x) {
     if (!x) { CBV.fiche = ""; afficherRH(); return; }
     var dg = R.role === "DG", auj = misAuj(), fv = x.type === "Billet" && (x.du || x.emis) ? cbFinValidite(x.du || x.emis, R.cb.validite) : 0;
@@ -3098,14 +3154,21 @@
       "<div style='font-weight:700;color:" + (x.statut === "Validé" ? "#2e7d32" : x.statut === "En attente DG" ? "#e65100" : "#c62828") + "'>" + esc(x.statut) + "</div><table>" +
       (x.type === "Congé" ? l("Du", jourFr(x.du)) + l("Au", jourFr(x.au)) + l("Jours", x.jours + " j calendaires")
         : l("Compagnie", esc(x.compagnie)) + l("N° billet", esc(x.billet)) + l("Émis le", jourFr(x.emis)) + l("✈️ Aller", (x.allerVers ? esc(x.allerVers) + " · " : "") + jourFr(x.du)) + l("↩️ Retour", (x.retourVers ? esc(x.retourVers) + " · " : "") + (x.au ? jourFr(x.au) : "ouvert")) +
-          l("Validité", jourFr(fv) + (fv < auj ? " · ⛔ expiré" : "")) + l("Prix", x.prix ? gnf(x.prix) + " " + esc(x.devise) : "") + l("Paiement", cbPayLib(x))) +
+          l("Validité", jourFr(fv) + (fv < auj ? " · ⛔ expiré" : "")) + l("Prix", x.prix ? gnf(x.prix) + " " + esc(x.devise) : "") + l("Paiement", cbPayLib(x)) + cbCoutLib(x, l)) +
       l("Commentaire", esc(x.com)) + l("Saisi", esc(x.par) + " · " + dateCourte(x.saisi)) + "</table>" +
       "<div class='info'>" + x.historique.map(function (k) { return dateCourte(k.q) + " · " + esc(k.a) + " · " + esc(k.act) + (k.c ? " — " + esc(k.c) : ""); }).join("<br>") + "</div></div>" +
-      ((x.pieces || []).length ? htmlPieces(x, x.pieces, "🎫 Billet", "b", "cb") : "") + "<div class='carte pleine' id='cbAct'></div>";
+      cbModifsHtml(x, dg) + ((x.pieces || []).length ? htmlPieces(x, x.pieces, "🎫 Billet", "b", "cb") : "") + "<div class='carte pleine' id='cbAct'></div>";
     C.innerHTML = h;
     var A = "";
     if (x.statut === "En attente DG" && dg) A += "<h3>Décision</h3><input id='cbCm' placeholder='Motif (obligatoire pour refuser)'><div class='ligne'><button class='bouton' id='cbV' style='background:var(--vert)'>✅ Valider</button><button class='bouton alerte' id='cbR'>⛔ Refuser</button></div>";
-    if (x.type === "Billet" && x.statut === "Validé") A += "<h3>↩️ Modifier le retour</h3><div class='ligne'><div><label>Nouvelle date de retour</label><input id='cbNr' type='date' value='" + cbIso(x.au) + "'></div><div style='flex:2'><label>Raison</label><input id='cbNc' placeholder='ex. travaux SGG en cours'></div></div>" + champFichiers("cbNf").replace("Photos / PDF", "🎫 Billet modifié (photo ou PDF) — obligatoire") + "<button class='bouton' id='cbNo'>↩️ Enregistrer le nouveau retour</button>" +
+    var modAtt = (x.modifs || []).some(function (m) { return m.statut === "En attente DG"; });
+    if (x.type === "Billet" && x.statut === "Validé") A += (modAtt ? "<div class='info'>⏳ Une modification attend la décision du DG.</div>" :
+      "<h3>✈️ Modifier le billet</h3><div class='info' style='margin-top:0'>Changement de date chez l'agence : nouvelles dates + frais de modification (ajoutés au coût du billet).</div>" +
+      "<div class='ligne'><div><label>Nouvel aller</label><input id='cbMdu' type='date' value='" + cbIso(x.du) + "'></div><div><label>Nouveau retour</label><input id='cbNr' type='date' value='" + cbIso(x.au) + "'></div></div>" +
+      "<div class='ligne'><div><label>Frais de modification</label><input id='cbMf' inputmode='decimal' placeholder='0 si gratuit'></div><div><label>Devise</label><select id='cbMd'>" + ["TND", "EUR", "USD", "GNF"].map(function (dv) { return "<option" + (dv === (x.devise && x.devise !== "GNF" ? x.devise : "TND") ? " selected" : "") + ">" + dv + "</option>"; }).join("") + "</select></div></div>" +
+      "<label style='font-weight:400'><input type='checkbox' id='cbMp' style='width:auto'> Frais déjà payés hors DuoCore</label>" +
+      "<label>Raison</label><input id='cbNc' placeholder='ex. travaux SGG en cours'>" + champFichiers("cbNf").replace("Photos / PDF", "🎫 Billet modifié ou facture de l'agence (photo ou PDF) — obligatoire") + "<button class='bouton' id='cbNo'>✈️ Enregistrer la modification</button>") +
+      (R.finances && cbAPayer(R).length ? "<button class='bouton second' id='cbPay'>💸 Demande Finances (paiement)</button>" : "");
       (R.finances && (!(x.pay || []).length || x.dejaPaye) ? "<button class='bouton second' id='cbPay'>💸 Demande Finances (paiement du billet)</button>" : "");
     if (["En attente DG", "Validé"].indexOf(x.statut) >= 0) A += "<div class='ligne' style='margin-top:8px'><button class='bouton second' id='cbE'>✏️ Modifier</button>" + (x.statut !== "Validé" || dg ? "<button class='bouton second' id='cbA'>🗑️ Annuler</button>" : "") + "</div>";
     $("cbAct").innerHTML = A || "<div class='info'>Aucune action.</div>";
@@ -3115,25 +3178,32 @@
     if ($("cbR")) $("cbR").onclick = function () { if (!$("cbCm").value.trim()) { alert("⛔ Motif."); return; } envoyerRH("cbDecider", { no: x.no, version: x.version, decision: "refuser", commentaire: $("cbCm").value }, "Refus " + x.no); };
     if ($("cbNfPh")) lierFichiers("cbNf");
     Array.prototype.forEach.call(C.querySelectorAll("[data-p^='b']"), function (b) { b.onclick = function () { voirPiece(x.no, x.pieces[+b.getAttribute("data-p").substring(1)], $("pvb"), "cbPiece"); }; });
-    if ($("cbNo")) $("cbNo").onclick = function () { if (!$("cbNr").value) return; if (!(FICH.cbNf || []).length) { alert("⛔ Joignez le billet modifié (photo ou PDF)."); return; }
-      envoyerRH("cbRetour", { no: x.no, version: x.version, au: $("cbNr").value, commentaire: $("cbNc").value, fichiers: FICH.cbNf }, "Retour " + x.no); };
+    if ($("cbNo")) $("cbNo").onclick = function () {
+      var fr = parseFloat(String($("cbMf").value || "0").replace(/\s/g, "").replace(",", ".")) || 0;
+      if (!$("cbMdu").value) { alert("⛔ Indiquez la date de l'aller."); return; }
+      if ($("cbNr").value && $("cbNr").value < $("cbMdu").value) { alert("⛔ Le retour doit suivre l'aller."); return; }
+      if ($("cbMdu").value === cbIso(x.du) && $("cbNr").value === cbIso(x.au) && !fr) { alert("⛔ Changez une date ou indiquez les frais de modification."); return; }
+      if (!(FICH.cbNf || []).length) { alert("⛔ Joignez le billet modifié ou la facture de l'agence (photo ou PDF)."); return; }
+      envoyerRH("cbModifier", { no: x.no, version: x.version, du: $("cbMdu").value, au: $("cbNr").value, frais: fr, devise: $("cbMd").value, dejaPaye: $("cbMp").checked, commentaire: $("cbNc").value, fichiers: FICH.cbNf }, "Modification " + x.no); };
+    Array.prototype.forEach.call(C.querySelectorAll("[data-cbmv]"), function (b) { b.onclick = function () {
+      var ok = b.getAttribute("data-cbmd") === "valider", cm = $("cbMc") ? $("cbMc").value.trim() : "";
+      if (!ok && !cm) { alert("⛔ Motif du refus."); return; }
+      envoyerRH("cbDeciderModif", { no: x.no, version: x.version, id: b.getAttribute("data-cbmv"), decision: ok ? "valider" : "refuser", commentaire: cm }, "Modification " + x.no); }; });
     if ($("cbA")) $("cbA").onclick = function () { var m = prompt("Annuler " + x.no + " : motif ?"); if (m === null) return; CBV.fiche = ""; envoyerRH("cbAnnuler", { no: x.no, version: x.version, commentaire: m }, "Annulation " + x.no); };
     if ($("cbE")) $("cbE").onclick = function () { CBV.fiche = ""; CBV.form = x.type; CBV.edit = x; afficherRH(); };
     if ($("cbPay")) $("cbPay").onclick = function () {
-      // ✈️ Billets non encore payés : seul (Paiement RH) ou plusieurs sur la même facture d'agence (Achat fournisseur).
-      var autres = (R.cb.liste || []).filter(function (z) { return z.no !== x.no && z.type === "Billet" && z.statut === "Validé" && !(z.pay || []).length && !z.dejaPaye; });
-      if (!autres.length) { payerBillet(x); return; }
-      $("cbAct").innerHTML = "<h3>💸 Paiement du billet</h3><label style='font-weight:400'><input type='radio' name='cbPm' value='seul' checked style='width:auto'> Ce billet seul (paiement RH)</label>" +
-        "<label style='font-weight:400'><input type='radio' name='cbPm' value='groupe' style='width:auto'> Facture de l'agence avec d'autres billets</label><div id='cbGr' style='display:none;margin:4px 0 0 22px'>" +
-        autres.map(function (z) { return "<label style='font-weight:400'><input type='checkbox' class='cbGc' data-no='" + esc(z.no) + "' style='width:auto'> " + esc(z.no) + " · " + esc(z.personnel) + (z.du ? " · départ " + jourFr(z.du) : "") + (z.billet ? " · n° " + esc(z.billet) : "") + "</label>"; }).join("") + "</div>" +
+      // 💸 Billet et / ou frais de modification non payés : seul (Paiement RH) ou plusieurs sur la même facture d'agence (Achat fournisseur).
+      var P = cbAPayer(R), miens = P.filter(function (e) { return e.x.no === x.no; }), autres = P.filter(function (e) { return e.x.no !== x.no; });
+      var lib = function (e) { return esc(e.cle) + " · " + esc(e.x.personnel) + " · " + (e.m ? "frais de modification" + (e.m.frais ? " " + gnf(e.m.frais) + " " + esc(e.m.devise) : "") : "billet" + (e.x.du ? " départ " + jourFr(e.x.du) : "") + (e.x.billet ? " n° " + esc(e.x.billet) : "")); };
+      if (miens.length === 1 && !autres.length) { payerElement(miens[0]); return; }
+      $("cbAct").innerHTML = "<h3>💸 Paiement</h3><div class='info' style='margin-top:0'>Cochez tout ce que couvre la facture de l'agence.</div>" +
+        P.map(function (e, i) { return "<label style='font-weight:400'><input type='checkbox' class='cbGc' data-i='" + i + "' style='width:auto'" + (e.x.no === x.no ? " checked" : "") + "> " + lib(e) + "</label>"; }).join("") +
         "<button class='bouton' id='cbPgo' style='margin-top:8px'>Continuer</button>";
-      Array.prototype.forEach.call(document.querySelectorAll("[name=cbPm]"), function (r) { r.onchange = function () { $("cbGr").style.display = r.value === "groupe" && r.checked ? "" : "none"; }; });
       $("cbPgo").onclick = function () {
-        var grp = document.querySelector("[name=cbPm]:checked").value === "groupe";
-        if (!grp) { payerBillet(x); return; }
-        var L = [x].concat(autres.filter(function (z) { return document.querySelector(".cbGc[data-no='" + z.no + "']").checked; }));
-        if (L.length < 2) { alert("⛔ Cochez au moins un autre billet."); return; }
-        var obj = "Billets d'avion — " + L.map(function (z) { return z.personnel + (z.billet ? " (n° " + z.billet + ")" : ""); }).join(", ") + " " + L.map(function (z) { return "[" + z.no + "]"; }).join(" ");
+        var L = P.filter(function (e, i) { return document.querySelector(".cbGc[data-i='" + i + "']").checked; });
+        if (!L.length) { alert("⛔ Cochez au moins un élément."); return; }
+        if (L.length === 1) { payerElement(L[0]); return; }
+        var obj = "Billets d'avion — " + L.map(function (e) { return e.x.personnel + (e.m ? " (modification" + (e.x.billet ? " billet n° " + e.x.billet : "") + ")" : e.x.billet ? " (n° " + e.x.billet + ")" : ""); }).join(", ") + " " + L.map(function (e) { return "[" + e.cle + "]"; }).join(" ");
         var ouvrir = function () { formulaireFin({ type: "Achat fournisseur", categorie: "Prestation", objet: obj }); };
         if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); });
       };
