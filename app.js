@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-12 QU";
+  var VERSION_APP = "2026-12-12 QV";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -6000,13 +6000,13 @@
         l.t.sort(function (a, b) { return a.x - b.x; });
         var txt = l.t.map(function (t) { return t.s; }).join(" ").replace(/\s+/g, " ").trim(), n = relSansAccent(txt); tout.push(txt);
         if (/solde\s+en\s+periode\s+debut|solde\s+(de\s+)?debut/.test(n)) { var mo = txt.match(RM); if (mo && L.ouverture === undefined) L.ouverture = sig(mo); return; }
-        if (/\bmontant\b/.test(n) && /(descr|libell)/.test(n) && !/(debit|credit|solde)/.test(n)) { vu = true; return; }
+        if ((/\bmontant\b/.test(n) || (/descr/.test(n) && /refer/.test(n))) && !/(debit|credit|solde)/.test(n)) { vu = true; return; }
         if (!vu || /solde|^page \d|^total/.test(n)) return;
         var D = [], m; RD.lastIndex = 0; while ((m = RD.exec(txt))) { var dd = relDate(m[0]); if (dd) D.push({ s: m[0], d: dd }); }
-        var am = null, toks = l.t.map(function (t) { return t.s; }), last = toks[toks.length - 1];
-        if (/^-?\(?\d{1,3}(?:[,.\s]\d{3})*[.,]\d{2}\)?-?$/.test(last)) am = relNombre(last);
+        var am = null, mf = txt.match(/(?:^|\s)(\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,3}(?:\.\d{3})+,\d{2}|\d+[.,]\d{2})\s*(-?)\s*$/), last = mf ? mf[0] : "";   // montant en fin de ligne (« 9,000.00- », « - » éventuellement séparé)
+        if (mf) am = sig(mf);
         if (D.length && am !== null) {
-          var lib = txt; D.forEach(function (x) { lib = lib.replace(x.s, " "); }); lib = lib.replace(last, " ");
+          var lib = txt.slice(0, txt.length - last.length); D.forEach(function (x) { lib = lib.replace(x.s, " "); });
           if (D.length === 1) {   // date d'opération coupée sur deux lignes (« 30 NOV » / « 26 ») : année reprise de la date de valeur
             lib = lib.replace(/\b(\d{1,2})\s+([A-Za-zÉÛéû]{3,9})\b(\s+\d{2}\b)?/, function (f, j, mo) { var k = MOIS_REL[relSansAccent(mo)]; if (!k) return f;
               var an = +D[0].d.substring(0, 4), dd = an + "-" + relZ(k) + "-" + relZ(+j); if (dd > D[0].d && +D[0].d.substring(5, 7) <= 2 && k >= 11) dd = (an - 1) + "-" + relZ(k) + "-" + relZ(+j);
@@ -6091,6 +6091,7 @@
         if (!L.length) { var L3 = relTexteSansSolde(mots); if (L3.length) L = L3; }   // BNG : « Montant Op » sans colonne Solde
         var p1 = mots.filter(function (w) { return w.p === 1; }).sort(function (a, b) { return Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x; });
         var txt = "", y0 = null; p1.forEach(function (w) { txt += (y0 !== null && Math.abs(w.y - y0) > 4 ? "\n" : " ") + w.s; y0 = w.y; });
+        if (!L.length) throw new Error("aucune opération reconnue dans ce fichier (" + mots.length + " mots lus) · début du texte : « " + txt.replace(/\n/g, " ⏎ ").substring(0, 260) + " »");   // 🔎 diagnostic
         L.numero = relNumeroCompte(txt); L.periode = relPeriode(txt);
         if (!L.periode && doc.numPages > 1) {   // période lue sur tout le relevé (BIAT : « Solde fin au … » en dernière page)
           var tA = "", yA = null, pA = null; mots.slice().sort(function (a, b) { return a.p - b.p || (Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x); }).forEach(function (w) { tA += (yA !== null && (w.p !== pA || Math.abs(w.y - yA) > 4) ? "\n" : " ") + w.s; yA = w.y; pA = w.p; });
@@ -6132,7 +6133,7 @@
   function relSansReport(L) {
     if (!L || !L.length) return L;
     var R = L.filter(function (x) { if (!RE_REPORT.test(relSansAccent(x.lib || ""))) return true; if (L.ouverture === undefined) L.ouverture = x.solde !== null && x.solde !== undefined && x.solde !== "" ? x.solde : (x.credit || 0) - (x.debit || 0); return false; });
-    ["numero", "periode", "ouverture"].forEach(function (k) { if (L[k] !== undefined) R[k] = L[k]; });
+    ["numero", "periode", "ouverture", "cloture"].forEach(function (k) { if (L[k] !== undefined) R[k] = L[k]; });
     return R;
   }
   function relLireFichier(file) {
