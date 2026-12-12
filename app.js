@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-12 QY";
+  var VERSION_APP = "2026-12-12 RA";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -6423,7 +6423,7 @@
               : "<div class='info' style='margin:2px 0;color:#ffb74d'>Aucune écriture dans Base pour ce virement.</div><button class='bouton second' data-abvn='" + i + "' style='width:auto;padding:4px 10px;margin:4px 0 0'>➕ Créer l'écriture (" + gnf(g.total) + ")</button>") + "</div>"; }).join("") + "</div>"; }
       if (R.couverture && (R.couverture.manque.length || R.memoire)) h += "<div class='carte pleine'><h3>🧠 Relevés de la période auditée</h3>" + couvHtml(R.couverture) + (R.couverture.manque.length ? "<div class='info'>Les jours manquants n'ont pas pu être comparés : leurs anomalies éventuelles n'apparaissent pas encore.</div>" : "") + "</div>";
       if (R.ecartAnterieur) { var EA = R.ecartAnterieur, frd = function (x) { return String(x || "").split("-").reverse().join("/"); };
-        h += "<div class='carte pleine' style='border-color:#ffb74d'><h3>🔎 Écart antérieur à ce relevé</h3><div class='info' style='margin:2px 0'>Toutes les lignes de ce relevé sont dans Base : l'écart de <b style='color:#ff8a80'>" + gnf(EA.ecart) + " " + esc(dv) + "</b> existait déjà avant le " + esc(frd(R.du)) + ".</div>" +
+        h += "<div class='carte pleine' style='border-color:#ffb74d'><h3>🔎 Écart antérieur à ce relevé</h3><div class='info' style='margin:2px 0'>Toutes les lignes de ce relevé sont dans Base : l'écart de <b style='color:#ff8a80'>" + gnf(EA.ecart) + " " + esc(dv) + "</b> existait déjà avant le " + esc(frd(R.du)) + "." + (EA.recurrents ? " (Les prélèvements récurrents à inscrire expliquent " + gnf(EA.recurrents) + " " + esc(dv) + " de plus.)" : "") + "</div>" +
           "<div style='margin:6px 0'>📅 Période à auditer : <b>du " + esc(frd(EA.debut)) + " au " + esc(frd(EA.fin)) + "</b>" + (EA.debut > EA.fin ? " (l'écart vient d'une ligne déjà auditée : refaites l'audit précédent)" : "") + "</div>" +
           (EA.sansOperation ? "<div style='margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--fond);border:1px solid #ffb74d'>ℹ️ Les relevés disponibles couvrent cette période mais n'y montrent <b>aucune opération</b> : l'écart ne vient pas d'une opération manquante.</div>" : "") +
           (EA.ouverture ? "<div style='margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(255,183,77,.12);border:1px solid #ffb74d'>💡 <b>Origine : le solde de départ de Base</b><br>Solde de la banque au " + esc(frd(EA.ouverture.releveAu)) + " (relevé) : <b>" + gnf(EA.ouverture.releve) + "</b><br>Solde de départ de " + esc(R.compte) + " dans Base (" + esc(frd(EA.ouverture.debut)) + ") : <b>" + gnf(EA.ouverture.base) + "</b><br>Différence : <b style='color:#ff8a80'>" + gnf(EA.ouverture.ecart) + "</b>" +
