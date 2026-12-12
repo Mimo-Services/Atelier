@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-10 QS";
+  var VERSION_APP = "2026-12-12 QT";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -451,7 +451,7 @@
     }
     if (COR) {
       h += "<div class='sect' id='ctsB'>🏦 Anomalies bancaires (" + AB.length + ")</div>";
-      if ((r.relevesManquants || []).length) h += carte("⏳ Relevés de la semaine manquants", "<div class='info'>" + esc(r.relevesManquants.join(", ")) + "</div><button class='bouton second' id='ctH' style='width:auto;margin:4px 0 0'>📥 Relevés de la semaine</button>");
+      if ((r.relevesManquants || []).length) h += carte("⏳ Relevés de la période manquants", "<div class='info'>" + esc(r.relevesManquants.join(", ")) + "</div><button class='bouton second' id='ctH' style='width:auto;margin:4px 0 0'>📥 Relevés de la période</button>");
       if (!AB.length && !EB.some(function (e) { return Math.abs(e.ecart || 0) > 1; })) h += carte("✅ Aucune anomalie bancaire", "<div class='info'>Chaque audit (même partiel) ajoute ici ses anomalies ; elles restent jusqu'à leur correction.</div>");
       var cptsB = []; AB.forEach(function (x) { if (cptsB.indexOf(x.compte) < 0) cptsB.push(x.compte); }); EB.forEach(function (e) { if (Math.abs(e.ecart || 0) > 1 && cptsB.indexOf(e.compte) < 0) cptsB.push(e.compte); });
       cptsB.forEach(function (cpt) {
@@ -497,7 +497,7 @@
     }
     var lanceur = function (id, ico, lib, det, prim) { return "<div class='carte'><div class='ligne' style='justify-content:space-between;align-items:center;gap:8px'><div><b>" + ico + " " + lib + "</b><div class='info' style='margin:2px 0'>" + det + "</div></div><button class='bouton" + (prim ? "" : " second") + "' data-cta='" + id + "' style='width:auto;flex:0 0 auto;margin:0'>Ouvrir</button></div></div>"; };
     if (CTL.onglet === "audbanque") {
-      h += lanceur("hebdo", "📥", "Relevés de la semaine", (r.relevesManquants || []).length ? "Manquants : " + esc(r.relevesManquants.join(", ")) : "Tous les relevés de la semaine sont traités.", (r.relevesManquants || []).length);
+      h += lanceur("hebdo", "📥", "Relevés de la période", (r.relevesManquants || []).length ? "Manquants : " + esc(r.relevesManquants.join(", ")) : "Tous les relevés de la semaine sont traités.", (r.relevesManquants || []).length);
       h += lanceur("banque", "🔎", "Audit bancaire", "Comparer un relevé (PDF ou Excel) à Base, compte par compte.");
       h += lanceur("regles", "⚙️", "Prélèvements récurrents", "Libellés inscrits d'office dans Base (frais, TVA, commissions).");
       h += lanceur("liste", "📋", "Historique des audits", "Audits bancaires, de caisse et associations relevé ↔ Base.");
@@ -6154,7 +6154,7 @@
   function afficherAudit(vue) {
     if (vue !== undefined) { AUD.vue = vue; AUD.msg = ""; }
     var T = S.treso || { comptes: [] }, B = T.comptes.filter(function (c) { return c.type === "Banque" && !c.perso; }), Cs = T.comptes.filter(function (c) { return c.type === "Caisse"; });
-    $("titre").textContent = AUD.vue === "caisse" ? "Audit de caisse" : AUD.vue === "regles" ? "Prélèvements récurrents" : AUD.vue === "liste" ? "Historique des audits" : AUD.vue === "hebdo" ? "Relevés de la semaine" : "Audit bancaire";
+    $("titre").textContent = AUD.vue === "caisse" ? "Audit de caisse" : AUD.vue === "regles" ? "Prélèvements récurrents" : AUD.vue === "liste" ? "Historique des audits" : AUD.vue === "hebdo" ? "Relevés de la période" : "Audit bancaire";
     var h = "";
     if (AUD.vue === "caisse") {
       h = "<div class='carte pleine'><h3>💵 Audit de caisse</h3><label>Caisse</label><select id='acC'>" + optsM(Cs.map(function (c) { return c.nom; }), AUD.compte, "— choisir —") + "</select><div class='info' id='acS'></div>" +
@@ -6214,8 +6214,8 @@
       }, function (e) { $("vueListe").innerHTML = "<div class='carte'><p class='info'>⛔ " + esc(e.message) + " (réseau nécessaire)</p></div>"; });
       return;
     }
-    if (AUD.vue === "hebdo") {   // 📥 Relevés de la semaine : un dépôt par compte bancaire ; audit automatique quand tout est là
-      $("vueListe").innerHTML = "<div class='carte pleine'><h3>📥 Relevés de la semaine</h3><p class='info'>⏳ Chargement…</p></div>"; montrer("vueListe");
+    if (AUD.vue === "hebdo") {   // 📥 Relevés de la période : un dépôt par compte bancaire ; audit automatique quand tout est là
+      $("vueListe").innerHTML = "<div class='carte pleine'><h3>📥 Relevés de la période</h3><p class='info'>⏳ Chargement…</p></div>"; montrer("vueListe");
       var dessinerH = function (E) {
         tachesFond(E.taches); if (E.enCours) { TCH.attente = Date.now() + 120000; tacheSonder(4000); }   // la tâche démarre dans quelques secondes
         var nOk = E.comptes.filter(function (c) { return c.depot; }).length;
