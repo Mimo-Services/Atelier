@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-12 QV";
+  var VERSION_APP = "2026-12-12 QW";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1441,7 +1441,7 @@
   /* 🔎 Assistance à la saisie, partout :
      - champs texte : propositions dès les premières lettres (valeurs déjà saisies dans DuoCore pour ce champ ; à défaut, ce qui a été saisi dans ce champ) ;
      - listes de suggestions (datalist) : liste filtrée ;
-     - listes de choix de plus de 8 éléments : champ « taper pour filtrer ».
+     - listes de choix de plus de 15 éléments : champ « taper pour filtrer ».
      Exclus : nombres (montants, taux, quantités), dates, codes d'accès / mots de passe. Sans accents ni majuscules, début de mot d'abord, 8 propositions. */
   var AC_SRC = {};   // id de champ → fonction renvoyant les valeurs connues (enregistrées par les écrans)
   (function () {
@@ -1518,7 +1518,7 @@
     }
     function scan() {
       Array.prototype.forEach.call(document.querySelectorAll("input:not([data-acx])"), brancherTexte);
-      Array.prototype.forEach.call(document.querySelectorAll("select:not([data-acx])"), function (sl) { if (sl.multiple || sl.closest("[data-noac]")) { sl.setAttribute("data-acx", "1"); return; } if (sl.options.length > 8) brancherListe(sl); });
+      Array.prototype.forEach.call(document.querySelectorAll("select:not([data-acx])"), function (sl) { if (sl.multiple || sl.closest("[data-noac]")) { sl.setAttribute("data-acx", "1"); return; } if (sl.options.length > 15) brancherListe(sl); });   // listes courtes : menu classique
     }
     var tS = null;
     try { new MutationObserver(function () { clearTimeout(tS); tS = setTimeout(scan, 60); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
