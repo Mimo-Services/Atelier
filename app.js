@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-12 QT";
+  var VERSION_APP = "2026-12-12 QU";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -497,7 +497,7 @@
     }
     var lanceur = function (id, ico, lib, det, prim) { return "<div class='carte'><div class='ligne' style='justify-content:space-between;align-items:center;gap:8px'><div><b>" + ico + " " + lib + "</b><div class='info' style='margin:2px 0'>" + det + "</div></div><button class='bouton" + (prim ? "" : " second") + "' data-cta='" + id + "' style='width:auto;flex:0 0 auto;margin:0'>Ouvrir</button></div></div>"; };
     if (CTL.onglet === "audbanque") {
-      h += lanceur("hebdo", "📥", "Relevés de la période", (r.relevesManquants || []).length ? "Manquants : " + esc(r.relevesManquants.join(", ")) : "Tous les relevés de la semaine sont traités.", (r.relevesManquants || []).length);
+      h += lanceur("hebdo", "📥", "Relevés de la période", (r.relevesManquants || []).length ? "Manquants : " + esc(r.relevesManquants.join(", ")) : "Tous les relevés de la période sont traités.", (r.relevesManquants || []).length);
       h += lanceur("banque", "🔎", "Audit bancaire", "Comparer un relevé (PDF ou Excel) à Base, compte par compte.");
       h += lanceur("regles", "⚙️", "Prélèvements récurrents", "Libellés inscrits d'office dans Base (frais, TVA, commissions).");
       h += lanceur("liste", "📋", "Historique des audits", "Audits bancaires, de caisse et associations relevé ↔ Base.");
@@ -5986,6 +5986,50 @@
     if (L.length > 1 && L[0].d > L[L.length - 1].d) L.reverse();
     return L;
   }
+  // 🏦 Relevé à colonne unique « Montant Op » sans colonne Solde (BNG) : « 30 JAN 26 · Libellé · Réf · 30 JAN 26 · 9,000.00- » ;
+  //    débit = montant suivi de « - » ; libellés sur plusieurs lignes rattachés à la ligne datée la plus proche ;
+  //    « Solde en période début » / « Solde en fin période » ; soldes recalculés ligne à ligne.
+  function relTexteSansSolde(mots) {
+    var P = {}, LN = [], L = [], vu = false, RD = /\b(\d{1,2})\s+([A-Za-zÉÛéû]{3,9})\.?\s+(\d{2}|\d{4})\b/g, RM = /(\d{1,3}(?:[,\s\u00a0]\d{3})*[.,]\d{2})\s*(-?)/;
+    var sig = function (m) { var v = relNombre(m[1]); return v === null ? null : (m[2] ? -v : v); }, tout = [];
+    mots.forEach(function (m) { (P[m.p] = P[m.p] || []).push(m); });
+    Object.keys(P).sort(function (a, b) { return a - b; }).forEach(function (pg) {
+      var lignes = [];
+      P[pg].sort(function (a, b) { return a.y - b.y || a.x - b.x; }).forEach(function (m) { var l = lignes.filter(function (z) { return Math.abs(z.y - m.y) < 3; })[0]; if (!l) { l = { y: m.y, t: [] }; lignes.push(l); } l.t.push(m); });
+      lignes.sort(function (a, b) { return a.y - b.y; }).forEach(function (l) {
+        l.t.sort(function (a, b) { return a.x - b.x; });
+        var txt = l.t.map(function (t) { return t.s; }).join(" ").replace(/\s+/g, " ").trim(), n = relSansAccent(txt); tout.push(txt);
+        if (/solde\s+en\s+periode\s+debut|solde\s+(de\s+)?debut/.test(n)) { var mo = txt.match(RM); if (mo && L.ouverture === undefined) L.ouverture = sig(mo); return; }
+        if (/\bmontant\b/.test(n) && /(descr|libell)/.test(n) && !/(debit|credit|solde)/.test(n)) { vu = true; return; }
+        if (!vu || /solde|^page \d|^total/.test(n)) return;
+        var D = [], m; RD.lastIndex = 0; while ((m = RD.exec(txt))) { var dd = relDate(m[0]); if (dd) D.push({ s: m[0], d: dd }); }
+        var am = null, toks = l.t.map(function (t) { return t.s; }), last = toks[toks.length - 1];
+        if (/^-?\(?\d{1,3}(?:[,.\s]\d{3})*[.,]\d{2}\)?-?$/.test(last)) am = relNombre(last);
+        if (D.length && am !== null) {
+          var lib = txt; D.forEach(function (x) { lib = lib.replace(x.s, " "); }); lib = lib.replace(last, " ");
+          if (D.length === 1) {   // date d'opération coupée sur deux lignes (« 30 NOV » / « 26 ») : année reprise de la date de valeur
+            lib = lib.replace(/\b(\d{1,2})\s+([A-Za-zÉÛéû]{3,9})\b(\s+\d{2}\b)?/, function (f, j, mo) { var k = MOIS_REL[relSansAccent(mo)]; if (!k) return f;
+              var an = +D[0].d.substring(0, 4), dd = an + "-" + relZ(k) + "-" + relZ(+j); if (dd > D[0].d && +D[0].d.substring(5, 7) <= 2 && k >= 11) dd = (an - 1) + "-" + relZ(k) + "-" + relZ(+j);
+              D.push({ s: f, d: dd }); return " "; }); }
+          var ref = ""; lib = lib.replace(/\b([A-Z]{2,4}\d{6,}|\d{5,}-\d{5,})\b/, function (r) { ref = r; return " "; });
+          LN.push({ p: pg, y: l.y, d: (D[1] || D[0]).d, dop2: D.length > 1, mt: am, lib: lib.replace(/\s+/g, " ").trim(), ref: ref, parts: [] });
+        } else if (!D.length && am === null && txt && !/^\d{2,4}$/.test(txt)) {   // libellé ; « 30 NOV » seul = date d'opération coupée
+          var fr = null, t2 = txt.replace(/\b(\d{1,2})\s+([A-Za-zÉÛéû]{3,9})\b/, function (f, j, mo) { var k = MOIS_REL[relSansAccent(mo)]; if (!k || fr) return f; fr = { j: +j, m: k }; return " "; }).replace(/\s+/g, " ").trim();
+          LN.push({ p: pg, y: l.y, lib: t2, fr: fr });
+        }
+      });
+    });
+    var OP = LN.filter(function (x) { return x.d; });
+    LN.forEach(function (x) { if (x.d || (!x.lib && !x.fr)) return; var b = null, e = 16; OP.forEach(function (o) { if (o.p === x.p && Math.abs(o.y - x.y) < e) { e = Math.abs(o.y - x.y); b = o; } });
+      if (!b) return; if (x.lib) b.parts.push({ y: x.y, s: x.lib });
+      if (x.fr && !b.dop) { var an = +b.d.substring(0, 4), dd = an + "-" + relZ(x.fr.m) + "-" + relZ(x.fr.j); if (dd > b.d && x.fr.m >= 11 && +b.d.substring(5, 7) <= 2) dd = (an - 1) + "-" + relZ(x.fr.m) + "-" + relZ(x.fr.j); b.dop = dd; } });
+    OP.forEach(function (o) { if (o.dop && !o.dop2) o.d = o.dop; o.parts.push({ y: o.y, s: o.lib }); var lib = o.parts.sort(function (a, b) { return a.y - b.y; }).map(function (z) { return z.s; }).filter(String).join(" ").replace(/(^|\s)\d{2}(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
+      L.push({ d: o.d, lib: (lib + (o.ref ? " · " + o.ref : "")).trim(), debit: o.mt < 0 ? -o.mt : 0, credit: o.mt > 0 ? o.mt : 0, solde: null }); });
+    var fin = tout.join(" ").match(/fin\s+p[ée]riode\s+(\d{1,3}(?:,\d{3})*\.\d{2})\s*(-?)/i) || tout.join(" ").match(/solde\s+en\s+(\d{1,3}(?:,\d{3})*\.\d{2})\s*(-?)\s*fin/i);
+    if (fin) L.cloture = sig(fin);
+    if (L.length && L.ouverture !== undefined) { var so = L.ouverture; L.forEach(function (x) { so = Math.round((so + x.credit - x.debit) * 100) / 100; x.solde = so; }); }
+    return L;
+  }
   // .xlsx = archive ZIP : lecture sans bibliothèque (DecompressionStream) de la 1re feuille.
   function relLireXlsx(buf) {
     var u = new Uint8Array(buf), dv = new DataView(buf), eocd = -1;
@@ -6044,6 +6088,7 @@
         }); }); }));
       return Promise.all(P).then(function () {
         var L = relDepuisMots(mots); if (!L.length) { var L2 = relTexteMontant(mots); if (L2.length) L = L2; }
+        if (!L.length) { var L3 = relTexteSansSolde(mots); if (L3.length) L = L3; }   // BNG : « Montant Op » sans colonne Solde
         var p1 = mots.filter(function (w) { return w.p === 1; }).sort(function (a, b) { return Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x; });
         var txt = "", y0 = null; p1.forEach(function (w) { txt += (y0 !== null && Math.abs(w.y - y0) > 4 ? "\n" : " ") + w.s; y0 = w.y; });
         L.numero = relNumeroCompte(txt); L.periode = relPeriode(txt);
@@ -6221,13 +6266,13 @@
         var nOk = E.comptes.filter(function (c) { return c.depot; }).length;
         var fr = function (s) { return String(s || "").split("-").reverse().join("/"); }, AF = E.comptes.filter(function (c) { return !c.aJour; }), duMin = AF.map(function (c) { return c.auditDu; }).filter(String).sort()[0];
         nOk = E.comptes.filter(function (c) { return c.depot || c.aJour; }).length;
-        var h = "<div class='carte pleine'><h3>📥 Audit bancaire · période à auditer " + (duMin ? "du " + fr(duMin) + " " : "") + "jusqu'au samedi " + fr(E.semaine) + "</h3><div class='info'>La semaine en cours sera demandée samedi prochain. " + nOk + " / " + E.comptes.length + " compte(s) traité(s)." +
+        var h = "<div class='carte pleine'><h3>📥 Audit bancaire · période à auditer " + (duMin ? "du " + fr(duMin) + " " : "") + "jusqu'au " + fr(E.semaine) + "</h3><div class='info'>Relevés demandés le 1er, le 10 et le 20 du mois (relance 2 jours après). " + nOk + " / " + E.comptes.length + " compte(s) traité(s)." +
           (E.enCours ? " ⏳ Audit automatique en cours (rapport par notification)." : E.dernierAuto ? " Dernier audit automatique : " + dateCourte(E.dernierAuto) + "." : "") +
           " Dès que tous les relevés sont déposés, l'audit se lance seul en arrière-plan.</div>" +
           (E.enCours ? "<div class='info' style='margin:6px 0 0;color:#ffb74d'><b>⏳ Audit en cours en arrière-plan…</b> rapport par notification à la fin.</div>" :
           "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'>" + (E.comptes.some(function (c) { return c.depot && c.depot.statut === "Déposé"; }) ? "<button class='bouton' id='ahGo' style='width:auto;margin:0'>▶️ Auditer les relevés en attente</button>" : "") +
           (E.interrompu ? "<button class='bouton' id='ahRep' style='width:auto;margin:0'>▶️ Reprendre la réanalyse</button>" : "") +
-          (E.comptes.some(function (c) { return c.depot && !/^(Sans relevé|Aucun mouvement)$/.test(c.depot.statut); }) ? "<button class='bouton second' id='ahTous' style='width:auto;margin:0'>🔄 " + (E.interrompu ? "Tout réanalyser depuis le début" : "Réanalyser tous les relevés de la semaine") + "</button>" : "") + "</div>" +
+          (E.comptes.some(function (c) { return c.depot && !/^(Sans relevé|Aucun mouvement)$/.test(c.depot.statut); }) ? "<button class='bouton second' id='ahTous' style='width:auto;margin:0'>🔄 " + (E.interrompu ? "Tout réanalyser depuis le début" : "Réanalyser tous les relevés de la période") + "</button>" : "") + "</div>" +
           (E.interrompu ? "<div class='info' style='margin:6px 0 0;color:#ffb74d'>⏹ Réanalyse interrompue : " + E.interrompu + " relevé(s) déjà réanalysé(s), résultats gardés. Reprenez-la quand vous voulez ; sinon elle reprendra toute seule cette nuit.</div>" : "")) + "</div>";
         h += E.comptes.map(function (c, i) { var d = c.depot, st = !d ? "⏳ à déposer" : d.statut === "Sans relevé" ? "⏭️ sans relevé" : d.statut === "Aucun mouvement" ? "🚫 aucun mouvement (audité)" : d.statut === "Déposé" ? "📄 déposé, en attente d'audit" : d.statut === "Erreur" ? "⛔ erreur" : audACorr(d) ? "<b style='color:#ff8a80'>⚠️ " + (d.anomalies ? (audNbAnom(d) ? audNbAnom(d) + " anomalie(s) à corriger" : (d.anomalies.recurrents ? d.anomalies.recurrents + " prélèvement(s) récurrent(s) à inscrire · " : "") + "écart " + gnf(d.anomalies.ecart || 0) + " à expliquer") : "à corriger (↻ réanalyser pour le détail)") + "</b>" : "✅ " + d.statut.toLowerCase();
           if (!d && c.aJour) st = "✅ à jour (audité jusqu'au " + fr(String(c.auditDu ? (function () { var x = new Date(c.auditDu + "T12:00:00"); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); })() : "")) + ")";
