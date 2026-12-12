@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-12 QW";
+  var VERSION_APP = "2026-12-12 QX";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -6227,7 +6227,20 @@
           "<div class='ligne'><div><label>Sens</label><select id='rgS'>" + optsM(["Débit", "Crédit", "Les deux"], ed ? ed.sens : "Débit") + "</select></div><div><label>Opération</label><select id='rgO'>" + optsM(r.ops, ed ? ed.op : "Prelevement bancaire") + "</select></div></div>" +
           "<div class='ligne'><div><label>Catégorie</label><select id='rgC'>" + optsM(r.categories, ed ? ed.cat : "AUTRE") + "</select></div><div><label>Compte (vide = tous)</label><select id='rgK'>" + optsM(B.map(function (c) { return c.nom; }), ed ? ed.compte : "", "— tous —") + "</select></div></div>" +
           "<div class='ligne'><button class='bouton' id='rgOk'>💾 Enregistrer</button>" + (ed ? "<button class='bouton second' id='rgDel'>🗑️ Supprimer</button><button class='bouton second' id='rgX'>Annuler</button>" : "") + "</div></div>";
+        if (r.direction) h2 = "<div class='carte pleine'><h3>🧾 Impôts prélevés (eTax, TLP…)</h3><div class='info'>Inscrits d'office en « Impôts et taxes » (récurrents). Avant 2027 : hors réserve fiscale ; leurs frais bancaires restent en Exploitation.</div>" +
+          "<button class='bouton second' id='rgImp'>🧾 Reclasser ceux déjà dans Base (Exploitation → Impôts et taxes)</button><div id='rgImpM' class='info'></div></div>" + h2;
         $("vueListe").innerHTML = h2;
+        if ($("rgImp")) $("rgImp").onclick = function () {
+          $("rgImpM").textContent = "⏳ Recherche dans Base…";
+          api({ api: "audit", op: "reclasserImpots" }, 120000).then(function (x) {
+            var L = x.lignes || []; if (!L.length) { $("rgImpM").textContent = "✅ Aucun impôt prélevé à reclasser."; return; }
+            var tot = L.reduce(function (t, z) { return t + z.montant; }, 0);
+            $("rgImpM").innerHTML = "<b>" + L.length + " ligne(s) · " + gnf(tot) + " GNF</b>" + L.map(function (z) { return "<div style='border-top:1px solid var(--bord);padding:3px 0;font-size:12.5px'>" + esc(z.d.split("-").reverse().join("/")) + " · " + esc(z.compte) + " · " + esc(z.motif) + " · <b>" + gnf(z.montant) + "</b> <span class='info' style='margin:0'>(" + esc(z.cat) + ")</span></div>"; }).join("") +
+              "<button class='bouton' id='rgImpOk' style='margin-top:8px'>✅ Reclasser ces " + L.length + " ligne(s)</button>";
+            $("rgImpOk").onclick = function () { if (!confirm("Passer ces " + L.length + " ligne(s) en « Impôts et taxes » (Base et demandes liées) ?")) return; $("rgImpM").textContent = "⏳ Reclassement…";
+              api({ api: "audit", op: "reclasserImpots", appliquer: true }, 180000).then(function (y) { $("rgImpM").textContent = "✅ " + (y.lignes || []).length + " ligne(s) reclassée(s) en « Impôts et taxes »."; }, function (e) { $("rgImpM").textContent = "⛔ " + e.message; }); };
+          }, function (e) { $("rgImpM").textContent = "⛔ " + e.message; });
+        };
         Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-rge]"), function (b) { b.onclick = function () { AUD.edit = R[+b.getAttribute("data-rge")]; afficherAudit(); }; });
         if ($("rgX")) $("rgX").onclick = function () { AUD.edit = null; afficherAudit(); };
         if ($("rgDel")) $("rgDel").onclick = function () { if (!confirm("Supprimer la règle « " + ed.motif + " » ?")) return; api({ api: "audit", op: "regle", ancien: ed.motif, supprimer: true }).then(function () { AUD.edit = null; afficherAudit(); }, function (e) { alert("⛔ " + e.message); }); };
