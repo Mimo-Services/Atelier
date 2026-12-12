@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-12 QX";
+  var VERSION_APP = "2026-12-12 QY";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -6143,7 +6143,11 @@
     var nom = String(file.name || "").toLowerCase();
     return file.arrayBuffer().then(function (buf) {
       var u = new Uint8Array(buf, 0, 4);
-      if (u[0] === 0x25 && u[1] === 0x50) return relLirePdf(buf);                      // %PDF
+      if (u[0] === 0x25 && u[1] === 0x50) return relLirePdf(buf).then(function (L) {   // %PDF
+        // Relevé sans période écrite (BNG : soldes « début / fin de période » seulement) : fin = date du nom du fichier (« …10_12_2026.pdf »)
+        var mN = !L.periode && L.length && L.cloture !== undefined ? nom.match(/(\d{1,2})[_\-.](\d{1,2})[_\-.](\d{4})/) : null;
+        if (mN) { var au = mN[3] + "-" + relZ(+mN[2]) + "-" + relZ(+mN[1]), du = L.reduce(function (m, x) { return !m || x.d < m ? x.d : m; }, ""); if (du && au >= du) L.periode = { du: du, au: au }; }
+        return L; });
       if (u[0] === 0x50 && u[1] === 0x4b) return relLireXlsx(buf).then(function (rows) { var L = relDepuisTableau(rows), tt = rows.slice(0, 40).map(function (r) { return (r || []).join(" "); }).join("\n"); L.numero = relNumeroCompte(tt); L.periode = relPeriode(tt); return L; });   // PK (xlsx, même nommé .xls)
       if (u[0] === 0xd0 && u[1] === 0xcf) throw new Error("ancien format Excel (.xls 97-2003) : ouvrez-le et enregistrez-le en .xlsx, ou envoyez le PDF");
       var txt = new TextDecoder().decode(buf), L2 = relDepuisTableau(relLireCsv(txt)); L2.numero = relNumeroCompte(txt.split("\n").slice(0, 40).join("\n")); L2.periode = relPeriode(txt.split("\n").slice(0, 40).join("\n")); return L2;
