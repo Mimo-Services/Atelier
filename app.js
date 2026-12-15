@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-12 RA";
+  var VERSION_APP = "2026-12-15 RC";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2342,6 +2342,7 @@
       "<div id='ffASuB' class='ligne'><div><label>📍 Suivre cet achat ?</label><select id='ffASu'" + (A0.suivi !== undefined ? " data-t='1'" : "") + "><option value='Oui'" + (A0.suivi !== false ? " selected" : "") + ">Oui : suivi (tracking, livraison)</option><option value='Non'" + (A0.suivi === false ? " selected" : "") + ">Non : pas de suivi</option></select></div>" +
       "<div id='ffAStB'><label>Entrer en stock maintenant ?</label><select id='ffASt'><option" + (A0.stockDirect !== "Non" ? " selected" : "") + ">Oui</option><option" + (A0.stockDirect === "Non" ? " selected" : "") + ">Non</option></select></div></div><div id='ffASuI' class='info'></div>" +
       "<div id='ffAFr'><label>Type de frais</label><select id='ffATF'>" + opts(AC.typesFrais || [], A0.typeFrais, "— choisir —") + "</select>" +
+      "<div id='ffATDB'><label>🛃 dont TVA payée en douane (GNF)</label><input id='ffATD' inputmode='decimal' placeholder='0' value='" + esc(A0.tvaDouane || "") + "'><div class='info' style='margin:2px 0 6px'>Montant de TVA porté sur la quittance de douane : il compte en TVA déductible du mois. Joignez la quittance.</div></div>" +
       "<label>Articles concernés (le frais est réparti au prorata)</label><div id='ffAOuv'>" + (AC.ouverts.length ? AC.ouverts.map(function (o, i) {
         return "<label style='font-weight:400'><input type='checkbox' class='ffAO' value='" + esc(o.libelle) + "' style='width:auto'" + ((A0.articles || []).indexOf(o.libelle) >= 0 ? " checked" : "") + "> " + esc(o.libelle) + "</label>"; }).join("") : "<div class='info'>Aucun achat ouvert.</div>") + "</div></div>" +
       "<div id='ffAFact' class='info'></div><div id='ffAGnf' class='info'></div></div>" +
@@ -2548,7 +2549,7 @@
         var m2 = MG.filter(function (m) { return m.societe === socB; })[0]; if (m2) $("ffAMag").value = m2.nom; $("ffAMag").setAttribute("data-s", socB);
       }
       if (on("ffAchB")) {
-        var n = on("ffANB") ? v("ffAN") : ""; vis("ffAEx", n === "Article existant"); vis("ffANv", n === "Nouvel article"); vis("ffAQt", n === "Article existant" || n === "Nouvel article"); vis("ffAFr", n === "Frais");
+        var n = on("ffANB") ? v("ffAN") : ""; vis("ffAEx", n === "Article existant"); vis("ffANv", n === "Nouvel article"); vis("ffAQt", n === "Article existant" || n === "Nouvel article"); vis("ffAFr", n === "Frais"); vis("ffATDB", n === "Frais" && v("ffATF") === "Dédouanement");
         var ca = v("ffACat"), artCur = $("ffAArt").value || A0.article || "";
         $("ffAArt").innerHTML = opts((AC.articles || {})[ca] || [], artCur, "— choisir —");
         var cn = v("ffACatN"); vis("ffAPap", cn === "PAPIER"); vis("ffAEnc", /ENCRE/.test(cn)); vis("ffAPla", cn === "PLATINE");
@@ -2576,7 +2577,7 @@
       $("ffEnv").textContent = src.verser ? "💰 Verser et clôturer " + src.verser : src.apresExec ? (F.role === "DG" ? "💾 Enregistrer la modification (Base réécrite)" : "📤 Envoyer la demande de modification au DG") : t === "Opération constatée" ? "📒 Enregistrer" : "📤 Envoyer la demande";
       if (src.apresExec) $("ffRegle").innerHTML = "🔐 " + (F.role === "DG" ? "Modification directe (DG) : validations et exécution conservées." : "Modification soumise au DG ; l'opération garde ses validations.");
     }
-    ["ffType", "ffPiece", "ffPay", "ffPayS", "ffDest", "ffRegM", "ffRegS", "ffRegP", "ffAvS", "ffOp", "ffOc", "ffDev", "ffSoc", "ffPc", "ffFourC", "ffMode", "ffFact", "ffCpt", "ffCtp", "ffCat", "ffAN", "ffAUs", "ffAUt", "ffACat", "ffACatN", "ffPers", "ffMotRH", "ffPrjI", "ffASt", "ffAMag"].forEach(function (id) { $(id).onchange = maj; });
+    ["ffType", "ffPiece", "ffPay", "ffPayS", "ffDest", "ffRegM", "ffRegS", "ffRegP", "ffAvS", "ffOp", "ffOc", "ffDev", "ffSoc", "ffPc", "ffFourC", "ffMode", "ffFact", "ffCpt", "ffCtp", "ffCat", "ffAN", "ffAUs", "ffAUt", "ffACat", "ffACatN", "ffPers", "ffMotRH", "ffPrjI", "ffASt", "ffAMag", "ffATF"].forEach(function (id) { $(id).onchange = maj; });
     $("ffASu").onchange = function () { this.setAttribute("data-t", "1"); maj(); };
     $("ffPayS").onchange = function () { payManuel = true; maj(); };
     ["ffFour", "ffProj", "ffAUr"].forEach(function (id) { $(id).oninput = maj; });
@@ -2633,7 +2634,7 @@
       }
       if (on("ffAchB") && /^⚡/.test(v("ffDest"))) s.achat = { usage: { type: v("ffAUt"), ref: on("ffAUrB") ? v("ffAUr").trim() : "" } };   // ⚡ utilisation directe : rattachement seulement
       else if (on("ffAchB")) s.achat = { nature: v("ffAN"), categorie: v("ffACat"), article: v("ffAArt"), designation: v("ffADes"), catNouvel: v("ffACatN"),
-        carac: { y: v("ffAY"), x: v("ffAX"), kg: v("ffAKg"), unites: v("ffAU"), metres: v("ffAM") }, quantite: nb(v("ffAQ")), expediteur: v("ffAExp"), typeFrais: v("ffATF"),
+        carac: { y: v("ffAY"), x: v("ffAX"), kg: v("ffAKg"), unites: v("ffAU"), metres: v("ffAM") }, quantite: nb(v("ffAQ")), expediteur: v("ffAExp"), typeFrais: v("ffATF"), tvaDouane: on("ffATDB") ? nb(v("ffATD")) : 0,
         articles: Array.prototype.filter.call(document.querySelectorAll(".ffAO"), function (c) { return c.checked; }).map(function (c) { return c.value; }),
         magasin: on("ffAMagB") ? v("ffAMag") : "",
         usage: null,
@@ -2741,7 +2742,7 @@
   }
 
   /* ---------- 📒 Comptabilité (comptable, Walid, DG) : export du mois par société, totaux TVA, pièces fiscales jusqu'à la clôture ---------- */
-  var CPT = { r: null, ouv: {} };
+  var CPT = { r: null, ouv: {}, onglet: "tva" };
   function droitCompta() { var d = S.agent && S.formulaires && S.formulaires.droits; return !!(d && (d.comptable || d.validation === "DG" || d.validation === "Walid")); }
   function comptaNb() { return CPT.r ? (CPT.r.exports || []).filter(function (x) { return x.statut !== "Clôturé"; }).length : 0; }
   function afficherCompta(cle) {
@@ -2751,6 +2752,12 @@
       function (e) { if (!CPT.r) lire("compta").then(function (c) { if (c) { CPT.r = c; rendreCompta(c, cle); } else $("vueListe").innerHTML = "<div class='carte'><p class='info'>⛔ " + esc(e.message) + "</p></div>"; }); });
   }
   function rendreCompta(r, cle) {
+    if (cle) CPT.onglet = "charges";
+    var ON = [["charges", "🧾 Charges"], ["tva", "💶 TVA"], ["is", "🏛️ IS"]];
+    var barre = "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-bottom:8px'>" + ON.map(function (o) { return "<button class='bouton" + (CPT.onglet === o[0] ? "" : " second") + "' data-cpon='" + o[0] + "' style='width:auto;flex:0 0 auto;margin:0'>" + o[1] + "</button>"; }).join("") + "</div>";
+    var brancherOnglets = function () { Array.prototype.forEach.call(document.querySelectorAll("[data-cpon]"), function (b) { b.onclick = function () { CPT.onglet = b.getAttribute("data-cpon"); rendreCompta(r); }; }); };
+    if (CPT.onglet === "tva") { rendreTva(r, barre); brancherOnglets(); return; }
+    if (CPT.onglet === "is") { $("vueListe").innerHTML = barre + "<div class='carte pleine'><h3>🏛️ IS</h3><p class='info'>En préparation : IMF (2 % du CA HT N-1, minimum 20 000 000 GNF, au plus tard le 10 janvier), acomptes (1/3 de l'IS N-1, 10 juin et 10 septembre), solde de l'IS N au 30 avril N+1.</p></div>"; montrer("vueListe"); brancherOnglets(); return; }
     var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, mo = function (m) { var M = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"], p = String(m).split("-"); return M[+p[1] - 1] + " " + p[0]; };
     var dir = r.role === "DG" || r.role === "Comptable" || r.role === "Walid";
     var att = (r.societes || []).map(function (s) { var A = (r.audits || {})[s] || []; return "<div>" + esc(s) + " : " + A.map(function (a) { var ok = a.au >= r.dernierJour; return (ok ? "✅ " : "⏳ ") + esc(a.compte) + " audité jusqu'au " + (a.au ? fr(a.au) : "—"); }).join(" · ") + "</div>"; }).join("");
@@ -2791,7 +2798,7 @@
       }
       h += "</div>";
     });
-    $("vueListe").innerHTML = h; montrer("vueListe");
+    $("vueListe").innerHTML = barre + h; montrer("vueListe"); brancherOnglets();
     E.forEach(function (x, i) { if ($("cpF" + i + "Ph")) lierFichiers("cpF" + i); });
     Array.prototype.forEach.call(document.querySelectorAll("[data-cpo]"), function (el) { el.onclick = function () { var k = el.getAttribute("data-cpo"), x = E.filter(function (z) { return z.mois + "|" + z.societe === k; })[0];
       var cur = CPT.ouv[k] !== undefined ? CPT.ouv[k] : (cle ? cle === k : x.statut !== "Clôturé"); CPT.ouv[k] = !cur; rendreCompta(r); }; });
@@ -2813,6 +2820,72 @@
       api({ api: "compta", op: "generer", donnees: JSON.stringify({ mois: m, societe: so.trim().toUpperCase() }) }, 300000).then(function (rr) { alert("✅ " + rr.titre + "\n" + rr.message); afficherCompta(); }, function (e) { alert("⛔ " + e.message); afficherCompta(); });
     };
     $("cpExp").onclick = function () { (S.fin ? Promise.resolve() : rafraichirFin()).then(exporterFin, function () { exporterFin(); }); };
+  }
+
+  /* ---------- 💶 TVA : déclaration du mois M, payée par prélèvement eTax au plus tard le 10 de M+1 ---------- */
+  function rendreTva(r, barre) {
+    var mo = function (m) { var M = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"], p = String(m).split("-"); return M[+p[1] - 1] + " " + p[0]; };
+    var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, g = function (n) { return gnf(Math.round(+n || 0)); };
+    var deb = r.tvaDebut || "2026-12", peut = !!r.peutTva, dir = r.role === "DG" || r.role === "Comptable" || r.role === "Walid";
+    var E = (r.exports || []).filter(function (x) { return x.mois >= deb; });
+    var COUL = { "Payée": "#2e7d32", "Rien à payer": "#2e7d32", "Crédit": "#1565c0", "À payer": "#e65100", "Écart": "#c62828", "En retard": "#c62828" };
+    var h = barre + "<div class='carte pleine'><h3>💶 TVA</h3><div class='info'>TVA collectée à l'encaissement − précompte − TVA déductible (dont TVA de douane) − crédit reporté = <b>TVA à payer</b>, au plus tard le " + (r.tvaJour || 10) + " du mois suivant. " +
+      "Le prélèvement eTax est reconnu par son montant ; sinon " + (peut ? "choisissez-le" : "le comptable le choisit") + " dans la liste. Suivi à partir de " + esc(mo(deb)) + ".</div>" +
+      (dir ? "<button class='bouton second' id='cvGen' style='width:auto;flex:0 0 auto;margin:6px 0 0'>🔄 Calculer / recalculer un mois</button>" : "") + "</div>";
+    var cartes = [];
+    (r.societes || ["AB", "M2S"]).forEach(function (so) {
+      var L = E.filter(function (x) { return x.societe === so; });
+      var an = {}; L.forEach(function (x) { if (!x.tvaSuivi) return; var y = x.mois.substring(0, 4), a = an[y] = an[y] || { col: 0, pre: 0, ded: 0, dou: 0, ap: 0, paye: 0 }, T = x.totaux || {};
+        a.col += +T.tvaCollectee || 0; a.pre += +T.precompte || 0; a.ded += +T.tvaDeductible || 0; a.dou += +T.tvaDouane || 0; a.ap += x.tvaSuivi.aPayer; if (x.tvaSuivi.prelev) a.paye += +x.tvaSuivi.prelev.montant || 0; });
+      h += "<div class='carte pleine'><h3>" + esc(so) + "</h3>" + Object.keys(an).sort().reverse().map(function (y) { var a = an[y];
+        return "<table class='tab' style='width:100%;margin:4px 0 8px'><tr><th colspan='2' style='text-align:left'>Cumul " + y + "</th></tr><tr><td>TVA collectée</td><td style='text-align:right'>" + g(a.col) + "</td></tr><tr><td>Précompte</td><td style='text-align:right'>" + g(a.pre) + "</td></tr>" +
+          "<tr><td>TVA déductible" + (a.dou ? " (dont douane " + g(a.dou) + ")" : "") + "</td><td style='text-align:right'>" + g(a.ded) + "</td></tr><tr><td><b>À payer</b></td><td style='text-align:right'><b>" + g(a.ap) + "</b></td></tr><tr><td>Payé (prélèvements eTax)</td><td style='text-align:right'>" + g(a.paye) + "</td></tr></table>"; }).join("") +
+        (L.length ? "" : "<p class='info'>Aucun mois calculé. " + esc(mo(deb)) + " apparaîtra dès que l'audit des comptes de recouvrement couvrira tout le mois.</p>") + "</div>";
+      L.forEach(function (x) {
+        var k = cartes.length; cartes.push(x);
+        if (!x.genere || !x.tvaSuivi) { h += "<div class='carte pleine' style='border-left:4px solid #888'><b>" + esc(so) + " · " + esc(mo(x.mois)) + "</b><div class='info'>⏳ En attente de l'audit des comptes de recouvrement jusqu'à la fin du mois.</div></div>"; return; }
+        var T = x.totaux || {}, V = x.tvaSuivi, c = COUL[V.statut] || "#888", P = V.prelev;
+        h += "<div class='carte pleine' style='border-left:4px solid " + c + "'><div class='ligne'><b style='flex:1'>" + esc(so) + " · " + esc(mo(x.mois)) + "</b><b style='flex:0;white-space:nowrap;color:" + c + "'>" + esc(V.statut) + "</b></div>" +
+          "<table class='tab' style='width:100%;margin:6px 0'>" +
+          "<tr><td>TVA collectée (" + (T.nbRec || 0) + " encaissement(s))</td><td style='text-align:right'>" + g(T.tvaCollectee) + "</td></tr>" +
+          "<tr><td>− Précompte (retenu par l'administration)</td><td style='text-align:right'>" + g(T.precompte) + "</td></tr>" +
+          "<tr><td>− TVA déductible (" + (T.nbCh || 0) + " charge(s) justifiée(s))" + (T.tvaDouane ? "<div class='info' style='margin:0'>dont TVA douane " + g(T.tvaDouane) + "</div>" : "") + "</td><td style='text-align:right'>" + g(T.tvaDeductible) + "</td></tr>" +
+          "<tr><td><b>= TVA nette</b></td><td style='text-align:right'><b>" + g(V.nette) + "</b></td></tr>" +
+          "<tr><td>− Crédit reporté" + (x.tva && x.tva.creditPar ? "<div class='info' style='margin:0'>saisi par " + esc(x.tva.creditPar) + "</div>" : "") + (peut ? " <button class='lien' data-cvc='" + k + "'>✏️</button>" : "") + "</td><td style='text-align:right'>" + g(V.credit) + "</td></tr>" +
+          "<tr><td><b>= TVA à payer</b><div class='info' style='margin:0'>au plus tard le " + fr(V.limite) + "</div></td><td style='text-align:right'><b>" + g(V.aPayer) + " GNF</b></td></tr></table>" +
+          (V.creditGenere ? "<div class='info' style='color:#1565c0'>💡 Crédit de TVA du mois : <b>" + g(V.creditGenere) + " GNF</b>. Le comptable décide du report (✏️ Crédit reporté du mois suivant).</div>" : "");
+        if (P) h += "<div class='info'>🏦 Prélèvement eTax : <b>" + g(P.montant) + " GNF</b> le " + fr(P.jour) + " · " + esc(P.compte) + (V.auto ? " · reconnu par le montant" : P.par ? " · choisi par " + esc(P.par) : "") +
+          (V.statut === "Écart" ? "<br>⚠️ Écart avec le montant à payer : " + g(P.montant - V.aPayer) + " GNF" : "") + (peut && !V.auto ? " <button class='lien' data-cvx='" + k + "'>retirer</button>" : "") + "</div>";
+        else if (V.aPayer > 0) h += (V.candidats.length ? "<div class='info'>Prélèvements eTax de " + esc(mo(V.limite.substring(0, 7))) + " sur les comptes " + esc(so) + " (aucun au bon montant) :</div>" + V.candidats.map(function (o) {
+            return "<div class='ligne' style='border-top:1px solid var(--bord);padding:4px 0;gap:6px'><span style='flex:1;font-size:13px'>" + fr(o.jour) + " · " + esc(o.compte) + " · <b>" + g(o.montant) + "</b><br><small>" + esc(o.motif) + "</small></span>" +
+              (peut ? "<button class='bouton second' data-cvp='" + k + "|" + esc(o.cle) + "' style='width:auto;flex:0 0 auto;margin:0'>C'est la TVA</button>" : "") + "</div>"; }).join("")
+          : "<div class='info'>Aucun prélèvement eTax trouvé pour l'instant en " + esc(mo(V.limite.substring(0, 7))) + " (relevés audités).</div>");
+        h += "<div class='info' style='margin-top:6px'>" + (V.quittance ? "✅ Quittance TVA déposée" : "⬜ Quittance TVA à déposer") + "</div>";
+        if (!V.quittance && x.statut !== "Clôturé") h += champFichiers("cvF" + k) + "<button class='bouton second' data-cvd='" + k + "' style='margin-top:4px'>📤 Déposer la quittance TVA</button><div class='info' id='cvM" + k + "'></div>";
+        h += "</div>";
+      });
+    });
+    $("vueListe").innerHTML = h; montrer("vueListe");
+    cartes.forEach(function (x, k) { if ($("cvF" + k + "Ph")) lierFichiers("cvF" + k); });
+    var envoyer = function (x, don, b) { if (b) b.disabled = true; don.mois = x.mois; don.societe = x.societe;
+      api({ api: "compta", op: "tva", donnees: JSON.stringify(don) }, 60000).then(function (rr) { alert("✅ " + rr.titre + "\n" + (rr.message || "")); CPT.r = null; afficherCompta(); }, function (e) { if (b) b.disabled = false; alert("⛔ " + e.message); }); };
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cvc]"), function (b) { b.onclick = function () { var x = cartes[+b.getAttribute("data-cvc")];
+      var m = prompt("Crédit de TVA reporté sur " + mo(x.mois) + " (GNF, tel que déclaré) :", String((x.tva || {}).credit || 0)); if (m === null) return; envoyer(x, { credit: m }, b); }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cvp]"), function (b) { b.onclick = function () { var a = b.getAttribute("data-cvp"), i = a.indexOf("|"), x = cartes[+a.substring(0, i)];
+      if (!confirm("Rattacher ce prélèvement à la TVA " + x.societe + " " + mo(x.mois) + " ?")) return; envoyer(x, { prelev: a.substring(i + 1) }, b); }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cvx]"), function (b) { b.onclick = function () { var x = cartes[+b.getAttribute("data-cvx")]; if (!confirm("Retirer ce prélèvement de la TVA " + mo(x.mois) + " ?")) return; envoyer(x, { prelev: null }, b); }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cvd]"), function (b) { b.onclick = function () {
+      var k = +b.getAttribute("data-cvd"), x = cartes[k], F = FICH["cvF" + k] || [];
+      if (!F.length) { $("cvM" + k).textContent = "⛔ Joignez la quittance (photo ou PDF)."; return; }
+      b.disabled = true; b.textContent = "⏳ Envoi…";
+      api({ api: "compta", op: "deposer", donnees: JSON.stringify({ mois: x.mois, societe: x.societe, types: ["TVA"], fichiers: F }) }, 180000).then(function (rr) { alert("✅ " + rr.titre + "\n" + (rr.message || "")); CPT.r = null; afficherCompta(); },
+        function (e) { b.disabled = false; b.textContent = "📤 Déposer la quittance TVA"; alert("⛔ " + e.message); });
+    }; });
+    if ($("cvGen")) $("cvGen").onclick = function () {
+      var m = prompt("Mois à calculer (AAAA-MM) :", r.moisPrec >= deb ? r.moisPrec : deb); if (!m) return; m = m.trim(); if (!/^\d{4}-\d{2}$/.test(m)) { alert("Format AAAA-MM."); return; }
+      this.disabled = true; this.textContent = "⏳ Calcul…";
+      api({ api: "compta", op: "generer", donnees: JSON.stringify({ mois: m, societe: "" }) }, 300000).then(function (rr) { alert("✅ " + rr.titre + "\n" + rr.message); CPT.r = null; afficherCompta(); }, function (e) { alert("⛔ " + e.message); afficherCompta(); });
+    };
   }
 
   // Suivi des achats (DG / WALID) : tracking, livraison, statut, entrée en stock → ligne SUIVI ACHAT dans Base.
