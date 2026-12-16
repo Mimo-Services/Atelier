@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-16 RE";
+  var VERSION_APP = "2026-12-16 RG";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2834,8 +2834,8 @@
   function rendreCharges(r, barre) {
     var C = CPT.ch, NAT = ["Exploitation", "Prestations", "Achats"], MO = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
     var g = function (n) { return gnf(Math.round(+n || 0)); }, an0 = new Date().getFullYear();
-    var tete = barre + "<div class='carte pleine'><h3>🧾 Charges</h3><div class='info'>Charges justifiées de la société (factures jointes, assujetties ou non ; prélèvements bancaires justifiés par le relevé). " +
-      "Exclus : dépenses personnelles DG, commissions, alimentations et virements internes, TVA, IMF, acomptes et solde d'IS. Ce total sert de « charges justifiées » pour l'IS.</div>" +
+    var tete = barre + "<div class='carte pleine'><h3>🧾 Charges déductibles</h3><div class='info'>Charges justifiées (factures jointes, assujetties ou non ; prélèvements bancaires justifiés par le relevé) + forfait « commission de démarchage » (% du CA HT encaissé, sans justificatif) + effort comptable (d'après le bilan saisi dans l'onglet IS). " +
+      "Exclus : dépenses personnelles DG, commissions de la rubrique Commercial, alimentations et virements internes, TVA, IMF, acomptes et solde d'IS.</div>" +
       "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'>" + (r.societes || ["AB", "M2S"]).map(function (so) { return "<button class='bouton" + (C.societe === so ? "" : " second") + "' data-chs='" + so + "' style='width:auto;flex:0 0 auto;margin:0'>" + esc(so) + "</button>"; }).join("") +
       "<select id='chAn' style='width:auto;flex:0 0 auto;margin:0'>" + [an0, an0 - 1].map(function (a) { return "<option" + (a === C.annee ? " selected" : "") + ">" + a + "</option>"; }).join("") + "</select></div></div>";
     var brancher = function () {
@@ -2852,18 +2852,19 @@
       return;
     }
     var L = D.lignes || [], M = {}, tot = { ttc: 0, ht: 0, tva: 0 };
+    L.forEach(function (x) { if (NAT.indexOf(x.n) < 0) NAT.push(x.n); });
     NAT.forEach(function (n) { tot[n] = 0; });
     L.forEach(function (x) { var m = +x.j.substring(5, 7) - 1, z = M[m] = M[m] || { L: [], ht: 0, ttc: 0, tva: 0 }; z.L.push(x); z[x.n] = (z[x.n] || 0) + x.ht; z.ht += x.ht; z.ttc += x.ttc; z.tva += x.tva; tot[x.n] += x.ht; tot.ht += x.ht; tot.ttc += x.ttc; tot.tva += x.tva; });
-    var h = tete + "<div class='carte pleine'><h3>" + esc(C.societe) + " · " + C.annee + " (HT, GNF)</h3><div style='overflow-x:auto'><table class='tab' style='width:100%;font-size:13px'><tr><th style='text-align:left'>Mois</th>" + NAT.map(function (n) { return "<th style='text-align:right'>" + n + "</th>"; }).join("") + "<th style='text-align:right'>Total HT</th><th style='text-align:right'>Cumul HT</th></tr>";
+    var h = tete + "<div class='carte pleine'><h3>" + esc(C.societe) + " · " + C.annee + " (HT, GNF)</h3><div style='overflow-x:auto'><table class='tab' style='width:100%;font-size:13px;white-space:nowrap'><tr><th style='text-align:left'>Mois</th>" + NAT.map(function (n) { return "<th style='text-align:right;padding-left:10px'>" + esc(n.replace(/\s*\(.*\)/, "")) + "</th>"; }).join("") + "<th style='text-align:right'>Total HT</th><th style='text-align:right'>Cumul HT</th></tr>";
     var cu = 0;
     Object.keys(M).map(Number).sort(function (a, b) { return a - b; }).forEach(function (m) { var z = M[m]; cu += z.ht;
-      h += "<tr><td>" + MO[m] + "</td>" + NAT.map(function (n) { return "<td style='text-align:right'>" + (z[n] ? g(z[n]) : "—") + "</td>"; }).join("") + "<td style='text-align:right'><b>" + g(z.ht) + "</b></td><td style='text-align:right'>" + g(cu) + "</td></tr>"; });
-    h += "<tr><td><b>Total</b></td>" + NAT.map(function (n) { return "<td style='text-align:right'><b>" + g(tot[n]) + "</b></td>"; }).join("") + "<td style='text-align:right'><b>" + g(tot.ht) + "</b></td><td></td></tr></table></div>" +
-      "<div class='info'>" + L.length + " charge(s) · TTC " + g(tot.ttc) + " · dont TVA déductible " + g(tot.tva) + " GNF</div></div>";
+      h += "<tr><td>" + MO[m] + "</td>" + NAT.map(function (n) { return "<td style='text-align:right;padding-left:10px'>" + (z[n] ? g(z[n]) : "—") + "</td>"; }).join("") + "<td style='text-align:right'><b>" + g(z.ht) + "</b></td><td style='text-align:right'>" + g(cu) + "</td></tr>"; });
+    h += "<tr><td><b>Total</b></td>" + NAT.map(function (n) { return "<td style='text-align:right;padding-left:10px'><b>" + g(tot[n]) + "</b></td>"; }).join("") + "<td style='text-align:right'><b>" + g(tot.ht) + "</b></td><td></td></tr></table></div>" +
+      "<div class='info'>CA HT encaissé " + g(D.ca) + " · charges justifiées " + g(D.justif) + " · forfait " + g(D.forfait) + (D.effort !== null && D.effort !== undefined ? " · effort comptable " + g(D.effort) : " · effort comptable : bilan non saisi") + " · dont TVA déductible " + g(tot.tva) + " GNF</div></div>";
     Object.keys(M).map(Number).sort(function (a, b) { return b - a; }).forEach(function (m) { var z = M[m];
       h += "<details class='carte pleine'><summary style='cursor:pointer'><b>" + MO[m] + " " + C.annee + "</b> · " + z.L.length + " charge(s) · HT " + g(z.ht) + "</summary>" + z.L.map(function (x) {
         return "<div style='border-top:1px solid var(--bord);padding:5px 0;font-size:13px'><div class='ligne' style='gap:6px'><span style='flex:1'>" + x.j.split("-").reverse().join("/") + " · <b>" + esc(x.f || "—") + "</b>" + (x.a ? " · <span style='color:#2e7d32'>TVA</span>" : "") + "</span><b style='flex:0;white-space:nowrap'>" + g(x.ttc) + "</b></div>" +
-          "<div class='info' style='margin:0'>" + esc(x.n) + " · " + esc(x.c) + (x.o ? " · " + esc(x.o) : "") + (x.tva ? " · HT " + g(x.ht) + " + TVA " + g(x.tva) : "") + " · " + esc(x.no) + (x.u ? " · <a href='" + esc(x.u) + "' target='_blank' rel='noopener'>facture</a>" : x.r ? " · justifié par le relevé" : "") + "</div></div>"; }).join("") + "</details>"; });
+          "<div class='info' style='margin:0'>" + esc(x.n) + (x.c !== x.n ? " · " + esc(x.c) : "") + (x.o ? " · " + esc(x.o) : "") + (x.tva ? " · HT " + g(x.ht) + " + TVA " + g(x.tva) : "") + (x.k ? "" : " · " + esc(x.no)) + (x.u ? " · <a href='" + esc(x.u) + "' target='_blank' rel='noopener'>facture</a>" : x.r === "relevé" ? " · justifié par le relevé" : "") + "</div></div>"; }).join("") + "</details>"; });
     if (!L.length) h += "<div class='carte'><p class='info'>Aucune charge justifiée pour " + esc(C.societe) + " en " + C.annee + ".</p></div>";
     $("vueListe").innerHTML = h; montrer("vueListe"); brancher();
   }
@@ -2884,7 +2885,7 @@
     }
     var Y = D.annee, P = D.params, COUL = { "Payé": "#2e7d32", "Rien à payer": "#2e7d32", "Crédit": "#1565c0", "À payer": "#e65100", "Partiel": "#e65100", "En retard": "#c62828", "À suivre": "#888" };
     var h = barre + "<div class='carte pleine'><h3>🏛️ IS · cycle " + Y + "</h3><div class='info'>IMF " + Y + " = max(" + P.imf + " % du CA HT encaissé " + (Y - 1) + " ; " + g(P.min) + " GNF) au plus tard le 10/01/" + Y + " · acomptes = IS " + (Y - 1) + " ÷ 3 les 10/06 et 10/09 · " +
-      "solde IS " + Y + " = IS " + Y + " − (IMF + acomptes) le 30/04/" + (Y + 1) + " · IS = (CA HT − charges justifiées) × " + P.is + " %.</div>" +
+      "solde IS " + Y + " = IS " + Y + " − (IMF + acomptes) le 30/04/" + (Y + 1) + " · IS = résultat avant impôts × " + P.is + " % ; objectif résultat = " + P.obj + " % du CA HT (forfait démarchage " + P.forfait + " % en plus).</div>" +
       "<div class='info'>Un paiement est reconnu s'il est saisi dans Finances en « Impôts et taxes » avec l'impôt IMF, 1er acompte, 2e acompte ou solde (année de paiement).</div>" +
       "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'><select id='isAn' style='width:auto;flex:0 0 auto;margin:0'>" + [Y - 1, Y, Y + 1].map(function (a) { return "<option" + (a === Y ? " selected" : "") + ">" + a + "</option>"; }).join("") + "</select>" +
       (D.dg ? "<button class='bouton second' id='isPar' style='width:auto;flex:0 0 auto;margin:0'>⚙️ Taux</button>" : "") + "</div></div>";
@@ -2895,13 +2896,17 @@
           "<div class='ligne'><span style='flex:1' class='info'>au plus tard le " + fr(e.limite) + "<br>" + esc(e.base) + "</span><b style='flex:0;white-space:nowrap'>" + (e.du === null ? "—" : g(e.du) + " GNF") + "</b></div>" +
           (e.paiements.length ? "<div class='info' style='margin:0'>🏦 " + e.paiements.map(function (p) { return g(p.montant) + " le " + fr(p.jour) + " (" + esc(p.no) + ")"; }).join(" · ") + "</div>" : "") + "</div>"; }).join("") +
         "<div style='border-top:2px solid var(--bord);margin-top:6px;padding-top:6px'><b>IS " + (Y - 1) + " (base des acomptes)</b> : " + g(n1.montant) + " GNF" +
-        "<div class='info' style='margin:0'>" + (n1.source === "saisi" ? "saisi par " + esc(n1.par || "") : n1.source === "calcul" ? "calculé : (CA HT " + g(n1.ca) + " − charges " + g(n1.ch) + ") × " + P.is + " % — à remplacer par le montant des états financiers" : "à saisir") + "</div>" +
-        (D.peut ? "<button class='bouton second' data-iss='" + k + "' style='width:auto;margin:4px 0 0'>✏️ Saisir l'IS " + (Y - 1) + "</button>" : "") + "</div></div>";
+        "<div class='info' style='margin:0'>" + (n1.source === "saisi" ? "bilan saisi par " + esc(n1.par || "") + (n1.resultat !== null && n1.resultat !== undefined ? " · résultat avant impôts " + g(n1.resultat) + " · effort comptable " + g(n1.effort) : " · résultat non saisi (effort comptable inconnu)")
+          : "objectif : " + P.obj + " % × CA HT " + g(n1.ca) + " × " + P.is + " % — à remplacer par le bilan (avant le 30/04/" + Y + ")") + "</div>" +
+        (D.peut ? "<button class='bouton second' data-iss='" + k + "' style='width:auto;margin:4px 0 0'>✏️ Saisir le bilan " + (Y - 1) + "</button>" : "") + "</div></div>";
       h += "<div class='carte pleine'><h3>" + esc(o.societe) + " · IS " + c.annee + " (balance)</h3><table class='tab' style='width:100%'>" +
         "<tr><td>CA HT encaissé à date</td><td style='text-align:right'>" + g(c.ca) + "</td></tr>" +
         "<tr><td>− Charges justifiées à date</td><td style='text-align:right'>" + g(c.charges) + "</td></tr>" +
-        "<tr><td><b>= Résultat cumulé</b></td><td style='text-align:right'><b>" + g(c.resultat) + "</b></td></tr>" +
-        "<tr><td>IS estimé à date (" + P.is + " %)</td><td style='text-align:right'>" + g(c.is) + "</td></tr>" +
+        "<tr><td>− Forfait démarchage (" + P.forfait + " %)</td><td style='text-align:right'>" + g(c.forfait) + "</td></tr>" +
+        "<tr><td><b>= Résultat réel</b><div class='info' style='margin:0'>" + (c.ca ? Math.round(c.taux * 1000) / 10 + " % du CA HT" : "—") + "</div></td><td style='text-align:right'><b>" + g(c.resultat) + "</b></td></tr>" +
+        "<tr><td>Objectif résultat (" + P.obj + " % du CA HT)</td><td style='text-align:right'>" + g(c.objectif) + "</td></tr>" +
+        "<tr><td><b>Effort comptable attendu</b><div class='info' style='margin:0'>résultat réel − objectif</div></td><td style='text-align:right;color:" + (c.effortAttendu > 0 ? "#e65100" : "inherit") + "'><b>" + g(c.effortAttendu) + "</b></td></tr>" +
+        "<tr><td>IS à date (objectif × " + P.is + " %)</td><td style='text-align:right'>" + g(c.is) + "</td></tr>" +
         "<tr><td colspan='2' class='info' style='padding-top:8px'><b>Prévision</b> (carnet de commandes : factures émises non encaissées)</td></tr>" +
         "<tr><td>+ Factures à encaisser HT</td><td style='text-align:right'>" + g(c.carnet) + "</td></tr>" +
         "<tr><td><b>IS prévisionnel " + c.annee + "</b></td><td style='text-align:right'><b>" + g(c.isPrev) + "</b></td></tr>" +
@@ -2912,11 +2917,14 @@
     var envoyer = function (don, b) { if (b) b.disabled = true;
       api({ api: "compta", op: "isSaisie", donnees: JSON.stringify(don) }, 60000).then(function (rr) { alert("✅ " + rr.titre + "\n" + (rr.message || "")); I.d = null; rendreIs(r, barre); }, function (e) { if (b) b.disabled = false; alert("⛔ " + e.message); }); };
     Array.prototype.forEach.call(document.querySelectorAll("[data-iss]"), function (b) { b.onclick = function () { var o = D.societes[+b.getAttribute("data-iss")];
-      var m = prompt("IS " + (Y - 1) + " de " + o.societe + " (GNF, montant des états financiers).\nVide = revenir au calcul automatique.", o.isN1.source === "saisi" ? String(o.isN1.montant) : ""); if (m === null) return;
-      envoyer({ societe: o.societe, annee: Y - 1, is: m.trim() === "" ? null : m }, b); }; });
+      var m = prompt("Bilan " + (Y - 1) + " de " + o.societe + " — IS réel (GNF).\nVide = retirer la saisie (retour à l'objectif).", o.isN1.source === "saisi" ? String(o.isN1.montant) : ""); if (m === null) return;
+      if (m.trim() === "") { envoyer({ societe: o.societe, annee: Y - 1, is: null }, b); return; }
+      var rs = prompt("Bilan " + (Y - 1) + " de " + o.societe + " — résultat avant impôts (GNF) :", o.isN1.resultat !== null && o.isN1.resultat !== undefined ? String(o.isN1.resultat) : ""); if (rs === null) return;
+      envoyer({ societe: o.societe, annee: Y - 1, is: m, resultat: rs }, b); }; });
     if ($("isPar")) $("isPar").onclick = function () {
       var a = prompt("Taux IMF (% du CA HT N-1) :", P.imf); if (a === null) return; var b = prompt("Minimum IMF (GNF) :", P.min); if (b === null) return; var c = prompt("Taux IS (%) :", P.is); if (c === null) return;
-      envoyer({ params: { imf: a, min: b, is: c } }, this); };
+      var o2 = prompt("Objectif résultat avant impôts (% du CA HT) :", P.obj); if (o2 === null) return; var f2 = prompt("Forfait commission de démarchage (% du CA HT encaissé) :", P.forfait); if (f2 === null) return;
+      envoyer({ params: { imf: a, min: b, is: c, obj: o2, forfait: f2 } }, this); };
   }
 
   /* ---------- 💶 TVA : déclaration du mois M, payée par prélèvement eTax au plus tard le 10 de M+1 ---------- */
@@ -5470,6 +5478,8 @@
         if (confirm("Clôturer " + ev + " ?\n\n• Ses factures disparaissent des Paramètres et des listes.\n• Démarchage, Trésor et attribution de l'événement sont considérés soldés.\n• Le solde d'Emna est reporté (à payer).")) envoyer({ op: "cloturerEv", ev: ev }); }; });
       Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-evr]"), function (b) { b.onclick = function () { var ev = b.getAttribute("data-evr"); if (confirm("Rouvrir " + ev + " ?")) envoyer({ op: "rouvrirEv", ev: ev }); }; });
       Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-evd]"), function (b) { b.onclick = function () { var ev = b.getAttribute("data-evd"); if (confirm("Dégrouper " + ev + " (un événement par jour et par client) ?")) envoyer({ op: "degrouper", ev: ev }); }; });
+      Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-evs]"), function (b) { b.onclick = function () { var ev = b.getAttribute("data-evs");
+        if (confirm("Séparer " + ev + " : chaque facture devient un événement distinct ?\n\nLa première garde le numéro " + ev + " ; vérifiez ensuite à quel événement chaque versement est rattaché (🔗).")) envoyer({ op: "separer", ev: ev }); }; });
       if ($("rpFermer")) $("rpFermer").onclick = function () { REPV.fiche = null; dessiner(""); };
       Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-gl]"), function (b) { b.onclick = function () { var k = b.getAttribute("data-gl"); envoyer({ op: "param", glob: +k, valeur: $("gl" + k).value }); }; });
       Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-pr]"), function (b) { b.onclick = function () {
@@ -5493,7 +5503,7 @@
     function ligneCom(D, x) {
       return "<div style='padding:6px 0;border-top:1px solid var(--bord)'><div class='ligne' style='justify-content:space-between;gap:8px'><span style='flex:1;min-width:0'>" + jourFr(x.d) + " · " + esc(x.ty || "sans type") + (x.ev ? " · " + esc(x.ev) : x.hors ? " · hors contrat" : " · ⚠️ sans événement") +
         "<br><small class='info'>" + esc((x.mo || "").substring(0, 90)) + " · " + esc(x.src) + "</small></span><b style='flex:0;white-space:nowrap'>" + gnf(x.m) + "</b>" +
-        "<button class='bouton second' data-rat='" + esc(x.src) + "' style='flex:0 0 auto;padding:4px 8px'>🔗</button></div>" + blocRat(D, x) + "</div>";
+        "<button class='bouton second' data-rat='" + esc(x.src) + "' style='flex:0 0 auto;width:auto;margin:0;padding:4px 8px'>🔗</button></div>" + blocRat(D, x) + "</div>";
     }
     // 📅 Événements
     function vueEv(R, D) {
@@ -5502,7 +5512,7 @@
         "<label style='font-weight:400;flex:1'><input type='checkbox' id='evCl' style='width:auto'" + (REPV.clos ? " checked" : "") + "> afficher les " + nC + " événement(s) clôturé(s)</label></div>";
       if (REPV.grp) {
         var RG = D.factures.filter(function (f) { return !f.prev && f.ev && !EC[f.ev]; });
-        tete += "<div class='info'>Cochez les règlements à regrouper en un seul événement (date = dernier règlement).</div>" + (RG.map(function (f, i) {
+        tete += "<div class='info'>Cochez les règlements (factures) à regrouper en un seul événement (date = dernier règlement). Pour séparer un événement, ouvrez-le : « ✂️ Une facture = un événement ».</div>" + (RG.map(function (f, i) {
           return "<label style='font-weight:400;display:block;padding:4px 0;border-top:1px solid var(--bord)'><input type='checkbox' class='evGr' data-id='" + esc(f.t[1]) + "' data-d='" + f.rd + "' style='width:auto'> " +
             jourFr(f.rd) + " · " + esc(f.t[1]) + " · " + gnf(f.t[3]) + " <small class='info'>(" + esc(f.ev) + ")</small></label>"; }).join("") || "<p class='info'>Aucun règlement dans un événement ouvert.</p>") +
           "<button class='bouton' id='evGrOk'>✅ Créer l'événement</button>";
@@ -5523,7 +5533,8 @@
           (o ? "<div style='margin-top:6px'><b>Versements</b>" + (C.map(function (x) { return ligneCom(D, x); }).join("") || "<p class='info'>Aucun.</p>") + "</div>" + (e.clos ? "" : blocSurplus(D, e.id)) +
             "<div class='ligne' style='gap:6px;flex-wrap:wrap'>" + (e.clos ? "<span class='info' style='flex:1'>🔒 Clôturé (" + esc(e.closPar) + ")</span>" + (e.closPar !== "situation soldée" ? "<button class='bouton second' data-evr='" + esc(e.id) + "' style='width:auto;flex:0 0 auto'>↩️ Rouvrir</button>" : "")
               : "<button class='bouton' data-evc='" + esc(e.id) + "' style='width:auto;flex:0 0 auto'>🔒 Clôturer l'événement</button>") +
-            (e.groupe && !e.clos ? "<button class='bouton second' data-evd='" + esc(e.id) + "' style='width:auto;flex:0 0 auto'>✂️ Dégrouper</button>" : "") + "</div>" : "") + "</div>";
+            (e.groupe && !e.clos ? "<button class='bouton second' data-evd='" + esc(e.id) + "' style='width:auto;flex:0 0 auto'>✂️ Dégrouper</button>" : "") +
+            (!e.clos && e.factures.length > 1 ? "<button class='bouton second' data-evs='" + esc(e.id) + "' style='width:auto;flex:0 0 auto'>✂️ Une facture = un événement</button>" : "") + "</div>" : "") + "</div>";
       }).join("") + (function () {
         var sans = D.com.filter(function (x) { return !x.ev && !x.hors; }), o = !!REPV.ouv.sans;
         return sans.length ? "<div class='carte' style='border-color:#e67e22'><div data-o='sans' style='cursor:pointer'><b>" + (o ? "▼" : "▶") + " ⚠️ " + sans.length + " versement(s) sans événement</b></div>" + (o ? sans.map(function (x) { return ligneCom(D, x); }).join("") : "") + "</div>" : "";
