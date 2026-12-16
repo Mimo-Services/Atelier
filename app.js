@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-15 RC";
+  var VERSION_APP = "2026-12-16 RD";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2742,7 +2742,7 @@
   }
 
   /* ---------- 📒 Comptabilité (comptable, Walid, DG) : export du mois par société, totaux TVA, pièces fiscales jusqu'à la clôture ---------- */
-  var CPT = { r: null, ouv: {}, onglet: "tva" };
+  var CPT = { r: null, ouv: {}, onglet: "decl", ch: { societe: "AB", annee: new Date().getFullYear(), d: null } };
   function droitCompta() { var d = S.agent && S.formulaires && S.formulaires.droits; return !!(d && (d.comptable || d.validation === "DG" || d.validation === "Walid")); }
   function comptaNb() { return CPT.r ? (CPT.r.exports || []).filter(function (x) { return x.statut !== "Clôturé"; }).length : 0; }
   function afficherCompta(cle) {
@@ -2752,16 +2752,18 @@
       function (e) { if (!CPT.r) lire("compta").then(function (c) { if (c) { CPT.r = c; rendreCompta(c, cle); } else $("vueListe").innerHTML = "<div class='carte'><p class='info'>⛔ " + esc(e.message) + "</p></div>"; }); });
   }
   function rendreCompta(r, cle) {
-    if (cle) CPT.onglet = "charges";
-    var ON = [["charges", "🧾 Charges"], ["tva", "💶 TVA"], ["is", "🏛️ IS"]];
+    if (cle) CPT.onglet = "decl";
+    var ON = [["decl", "📋 Déclarations"], ["charges", "🧾 Charges"], ["tva", "💶 TVA"], ["is", "🏛️ IS"]];
     var barre = "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-bottom:8px'>" + ON.map(function (o) { return "<button class='bouton" + (CPT.onglet === o[0] ? "" : " second") + "' data-cpon='" + o[0] + "' style='width:auto;flex:0 0 auto;margin:0'>" + o[1] + "</button>"; }).join("") + "</div>";
     var brancherOnglets = function () { Array.prototype.forEach.call(document.querySelectorAll("[data-cpon]"), function (b) { b.onclick = function () { CPT.onglet = b.getAttribute("data-cpon"); rendreCompta(r); }; }); };
     if (CPT.onglet === "tva") { rendreTva(r, barre); brancherOnglets(); return; }
+    if (CPT.onglet === "charges") { rendreCharges(r, barre); brancherOnglets(); return; }
     if (CPT.onglet === "is") { $("vueListe").innerHTML = barre + "<div class='carte pleine'><h3>🏛️ IS</h3><p class='info'>En préparation : IMF (2 % du CA HT N-1, minimum 20 000 000 GNF, au plus tard le 10 janvier), acomptes (1/3 de l'IS N-1, 10 juin et 10 septembre), solde de l'IS N au 30 avril N+1.</p></div>"; montrer("vueListe"); brancherOnglets(); return; }
     var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, mo = function (m) { var M = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"], p = String(m).split("-"); return M[+p[1] - 1] + " " + p[0]; };
     var dir = r.role === "DG" || r.role === "Comptable" || r.role === "Walid";
     var att = (r.societes || []).map(function (s) { var A = (r.audits || {})[s] || []; return "<div>" + esc(s) + " : " + A.map(function (a) { var ok = a.au >= r.dernierJour; return (ok ? "✅ " : "⏳ ") + esc(a.compte) + " audité jusqu'au " + (a.au ? fr(a.au) : "—"); }).join(" · ") + "</div>"; }).join("");
-    var h = "<div class='carte pleine'><h3>📒 Comptabilité</h3><div class='info'>Export de chaque mois par société, généré automatiquement dès que l'audit des comptes de recouvrement GNF couvre tout le mois (audits du 10, du 20 et du 1er). Clôture quand toutes les pièces fiscales sont déposées.</div>" +
+    var h = "<div class='carte pleine'><h3>📋 Déclarations mensuelles</h3><div class='info'>Déclaration de chaque mois par société (ventes encaissées, achats assujettis à la TVA, charges fiscales), préparée dès que l'audit des comptes de recouvrement GNF couvre tout le mois (audits du 10, du 20 et du 1er). " +
+      "<b>Prête</b> → <b>Déclarée</b> (déclaration + avis de télépaiement déposés) → <b>Payée</b> (TVA, RTS/VF/TA et CNSS prélevés) → <b>Clôturée</b> (toutes les pièces).</div>" +
       "<div class='info' style='margin-top:6px'><b>Audit pour " + esc(mo(r.moisPrec)) + "</b> (jusqu'au " + fr(r.dernierJour) + ")" + att + "</div>" +
       "<div class='ligne' style='flex-wrap:wrap;gap:6px;margin-top:6px'>" + (dir ? "<button class='bouton second' id='cpGen' style='width:auto;flex:0 0 auto;margin:0'>🔄 Générer / régénérer un mois</button>" : "") +
       "<button class='bouton second' id='cpExp' style='width:auto;flex:0 0 auto;margin:0'>📤 Export Finances détaillé</button></div></div>";
@@ -2769,19 +2771,25 @@
     if (!E.length) h += "<div class='carte'><p class='info'>Aucun export pour l'instant. Il sera créé dès que l'audit de " + esc(mo(r.moisPrec)) + " sera terminé.</p></div>";
     E.forEach(function (x, i) {
       var k = x.mois + "|" + x.societe, T = x.totaux || {}, o = CPT.ouv[k] !== undefined ? CPT.ouv[k] : (cle ? cle === k : x.statut !== "Clôturé");
-      var coul = x.statut === "Clôturé" ? "#2e7d32" : x.statut === "Prêt" ? "#e65100" : "#888";
-      h += "<div class='carte pleine' style='border-left:4px solid " + coul + "'><div data-cpo='" + esc(k) + "' style='cursor:pointer' class='ligne'><b style='flex:1'>" + (o ? "▼ " : "▶ ") + esc(x.societe) + " · " + esc(mo(x.mois)) + "</b><b style='flex:0;white-space:nowrap;color:" + coul + "'>" + esc(x.statut || "") + (x.statut === "Prêt" ? " · " + (x.manquantes || []).length + " pièce(s) à déposer" : "") + "</b></div>";
+      var DS = x.declSuivi || null, stD = DS ? DS.statut : x.statut || "";
+      var coul = { "Clôturée": "#2e7d32", "Clôturé": "#2e7d32", "Payée": "#1565c0", "Déclarée": "#6a1b9a", "Prête": "#e65100", "Prêt": "#e65100" }[stD] || "#888";
+      h += "<div class='carte pleine' style='border-left:4px solid " + coul + "'><div data-cpo='" + esc(k) + "' style='cursor:pointer' class='ligne'><b style='flex:1'>" + (o ? "▼ " : "▶ ") + esc(x.societe) + " · " + esc(mo(x.mois)) + "</b><b style='flex:0;white-space:nowrap;color:" + coul + "'>" + esc(stD) + (stD !== "Clôturée" && x.genere ? " · " + (x.manquantes || []).length + " pièce(s) à déposer" : "") + "</b></div>";
       if (o) {
         if (x.genere) h += "<table class='tab' style='width:100%;margin:8px 0'>" +
           "<tr><td>Chiffre d'affaires HT (" + (T.nbRec || 0) + " recouvrement(s))</td><td style='text-align:right'><b>" + gnf(T.caHT || 0) + "</b></td></tr>" +
           "<tr><td>TVA collectée</td><td style='text-align:right'>" + gnf(T.tvaCollectee || 0) + "</td></tr>" +
           ((T.precompte || 0) ? "<tr><td>dont précompte TVA (retenu par l'administration)</td><td style='text-align:right'>" + gnf(T.precompte) + "</td></tr>" : "") +
-          "<tr><td>Charges HT (" + (T.nbCh || 0) + " achat(s) justifié(s))</td><td style='text-align:right'><b>" + gnf(T.chHT || 0) + "</b></td></tr>" +
+          (T.nbChAss !== undefined ? "<tr><td>Achats assujettis à la TVA HT (" + (T.nbChAss || 0) + " facture(s))</td><td style='text-align:right'><b>" + gnf(T.chHTAss || 0) + "</b></td></tr>"
+            : "<tr><td>Achats HT (" + (T.nbCh || 0) + " justifié(s))<div class='info' style='margin:0'>Régénérez le mois pour ne garder que les assujettis.</div></td><td style='text-align:right'><b>" + gnf(T.chHT || 0) + "</b></td></tr>") +
           "<tr><td>TVA déductible</td><td style='text-align:right'>" + gnf(T.tvaDeductible || 0) + "</td></tr>" +
           "<tr><td><b>TVA nette à reverser</b><div class='info' style='margin:0'>collectée − précompte − déductible</div></td><td style='text-align:right'><b>" + gnf((T.tvaCollectee || 0) - (T.precompte || 0) - (T.tvaDeductible || 0)) + " GNF</b></td></tr>" + (T.horsGnf ? "<tr><td colspan='2' class='info'>" + T.horsGnf + " recouvrement(s) hors GNF listé(s) à part (hors total).</td></tr>" : "") + "</table>" +
           "<div class='ligne' style='flex-wrap:wrap;gap:6px'>" + (x.ca ? "<a class='bouton second' style='width:auto;flex:0 0 auto;margin:0;text-decoration:none' target='_blank' rel='noopener' href='" + esc(x.ca) + "'>📈 Chiffre d'affaires</a>" : "") +
           (x.charges ? "<a class='bouton second' style='width:auto;flex:0 0 auto;margin:0;text-decoration:none' target='_blank' rel='noopener' href='" + esc(x.charges) + "'>🧾 Charges</a>" : "") +
           (x.dossier ? "<a class='bouton second' style='width:auto;flex:0 0 auto;margin:0;text-decoration:none' target='_blank' rel='noopener' href='" + esc(x.dossier) + "'>📁 Dossier</a>" : "") + "</div>" +
+          (DS ? "<div class='info' style='margin:6px 0'><b>Paiements (" + esc(mo(DS.limite.substring(0, 7))) + ", au plus tard le " + DS.limite.split("-").reverse().join("/") + ")</b><br>" +
+            (x.mois >= (r.tvaDebut || "2026-12") ? (DS.tvaOk ? "✅" : "⏳") + " TVA (onglet 💶 TVA)<br>" : "") +
+            (DS.rts.length ? "✅ RTS / VF / TA : " + DS.rts.map(function (o) { return gnf(o.montant) + " le " + o.jour.split("-").reverse().join("/") + " (" + esc(o.compte) + ")"; }).join(" · ") : "⏳ RTS / VF / TA : aucun prélèvement eTax trouvé") + "<br>" +
+            (DS.cnss.length ? "✅ CNSS : " + DS.cnss.map(function (o) { return gnf(o.montant) + " le " + o.jour.split("-").reverse().join("/") + " (" + esc(o.compte) + ")"; }).join(" · ") : "⏳ CNSS : aucun prélèvement Guceg trouvé") + "</div>" : "") +
           "<div class='info'>Généré le " + dateCourte(x.genere) + (x.cloture ? " · clôturé le " + dateCourte(x.cloture) + (x.cloturePar ? " par " + esc(x.cloturePar) : "") : "") + "</div>";
         else h += "<div class='info' style='margin:6px 0'>⏳ En attente de l'audit des comptes de recouvrement jusqu'à la fin du mois.</div>";
         if (x.genere) {
@@ -2820,6 +2828,44 @@
       api({ api: "compta", op: "generer", donnees: JSON.stringify({ mois: m, societe: so.trim().toUpperCase() }) }, 300000).then(function (rr) { alert("✅ " + rr.titre + "\n" + rr.message); afficherCompta(); }, function (e) { alert("⛔ " + e.message); afficherCompta(); });
     };
     $("cpExp").onclick = function () { (S.fin ? Promise.resolve() : rafraichirFin()).then(exporterFin, function () { exporterFin(); }); };
+  }
+
+  /* ---------- 🧾 Charges : charges justifiées (avec facture ; prélèvements bancaires par le relevé), par nature, mois et cumul ---------- */
+  function rendreCharges(r, barre) {
+    var C = CPT.ch, NAT = ["Exploitation", "Prestations", "Achats"], MO = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+    var g = function (n) { return gnf(Math.round(+n || 0)); }, an0 = new Date().getFullYear();
+    var tete = barre + "<div class='carte pleine'><h3>🧾 Charges</h3><div class='info'>Charges justifiées de la société (factures jointes, assujetties ou non ; prélèvements bancaires justifiés par le relevé). " +
+      "Exclus : dépenses personnelles DG, commissions, alimentations et virements internes, TVA, IMF, acomptes et solde d'IS. Ce total sert de « charges justifiées » pour l'IS.</div>" +
+      "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'>" + (r.societes || ["AB", "M2S"]).map(function (so) { return "<button class='bouton" + (C.societe === so ? "" : " second") + "' data-chs='" + so + "' style='width:auto;flex:0 0 auto;margin:0'>" + esc(so) + "</button>"; }).join("") +
+      "<select id='chAn' style='width:auto;flex:0 0 auto;margin:0'>" + [an0, an0 - 1].map(function (a) { return "<option" + (a === C.annee ? " selected" : "") + ">" + a + "</option>"; }).join("") + "</select></div></div>";
+    var brancher = function () {
+      Array.prototype.forEach.call(document.querySelectorAll("[data-chs]"), function (b) { b.onclick = function () { C.societe = b.getAttribute("data-chs"); C.d = null; rendreCharges(r, barre); }; });
+      if ($("chAn")) $("chAn").onchange = function () { C.annee = +this.value; C.d = null; rendreCharges(r, barre); };
+      Array.prototype.forEach.call(document.querySelectorAll("[data-cpon]"), function (b) { b.onclick = function () { CPT.onglet = b.getAttribute("data-cpon"); rendreCompta(r); }; });
+    };
+    var D = C.d;
+    if (!D || D.societe !== C.societe || D.annee !== C.annee) {
+      $("vueListe").innerHTML = tete + "<div class='carte'><p class='info'>⏳ Chargement des charges " + esc(C.societe) + " " + C.annee + "…</p></div>"; montrer("vueListe"); brancher();
+      var sv = C.societe + "|" + C.annee;
+      api({ api: "compta", op: "charges", donnees: JSON.stringify({ societe: C.societe, annee: C.annee }) }, 180000).then(function (rr) { if (C.societe + "|" + C.annee !== sv) return; C.d = rr; if (S.navActif === "compta" && CPT.onglet === "charges") rendreCharges(r, barre); },
+        function (e) { $("vueListe").innerHTML = tete + "<div class='carte'><p class='info'>⛔ " + esc(e.message) + "</p></div>"; brancher(); });
+      return;
+    }
+    var L = D.lignes || [], M = {}, tot = { ttc: 0, ht: 0, tva: 0 };
+    NAT.forEach(function (n) { tot[n] = 0; });
+    L.forEach(function (x) { var m = +x.j.substring(5, 7) - 1, z = M[m] = M[m] || { L: [], ht: 0, ttc: 0, tva: 0 }; z.L.push(x); z[x.n] = (z[x.n] || 0) + x.ht; z.ht += x.ht; z.ttc += x.ttc; z.tva += x.tva; tot[x.n] += x.ht; tot.ht += x.ht; tot.ttc += x.ttc; tot.tva += x.tva; });
+    var h = tete + "<div class='carte pleine'><h3>" + esc(C.societe) + " · " + C.annee + " (HT, GNF)</h3><div style='overflow-x:auto'><table class='tab' style='width:100%;font-size:13px'><tr><th style='text-align:left'>Mois</th>" + NAT.map(function (n) { return "<th style='text-align:right'>" + n + "</th>"; }).join("") + "<th style='text-align:right'>Total HT</th><th style='text-align:right'>Cumul HT</th></tr>";
+    var cu = 0;
+    Object.keys(M).map(Number).sort(function (a, b) { return a - b; }).forEach(function (m) { var z = M[m]; cu += z.ht;
+      h += "<tr><td>" + MO[m] + "</td>" + NAT.map(function (n) { return "<td style='text-align:right'>" + (z[n] ? g(z[n]) : "—") + "</td>"; }).join("") + "<td style='text-align:right'><b>" + g(z.ht) + "</b></td><td style='text-align:right'>" + g(cu) + "</td></tr>"; });
+    h += "<tr><td><b>Total</b></td>" + NAT.map(function (n) { return "<td style='text-align:right'><b>" + g(tot[n]) + "</b></td>"; }).join("") + "<td style='text-align:right'><b>" + g(tot.ht) + "</b></td><td></td></tr></table></div>" +
+      "<div class='info'>" + L.length + " charge(s) · TTC " + g(tot.ttc) + " · dont TVA déductible " + g(tot.tva) + " GNF</div></div>";
+    Object.keys(M).map(Number).sort(function (a, b) { return b - a; }).forEach(function (m) { var z = M[m];
+      h += "<details class='carte pleine'><summary style='cursor:pointer'><b>" + MO[m] + " " + C.annee + "</b> · " + z.L.length + " charge(s) · HT " + g(z.ht) + "</summary>" + z.L.map(function (x) {
+        return "<div style='border-top:1px solid var(--bord);padding:5px 0;font-size:13px'><div class='ligne' style='gap:6px'><span style='flex:1'>" + x.j.split("-").reverse().join("/") + " · <b>" + esc(x.f || "—") + "</b>" + (x.a ? " · <span style='color:#2e7d32'>TVA</span>" : "") + "</span><b style='flex:0;white-space:nowrap'>" + g(x.ttc) + "</b></div>" +
+          "<div class='info' style='margin:0'>" + esc(x.n) + " · " + esc(x.c) + (x.o ? " · " + esc(x.o) : "") + (x.tva ? " · HT " + g(x.ht) + " + TVA " + g(x.tva) : "") + " · " + esc(x.no) + (x.u ? " · <a href='" + esc(x.u) + "' target='_blank' rel='noopener'>facture</a>" : x.r ? " · justifié par le relevé" : "") + "</div></div>"; }).join("") + "</details>"; });
+    if (!L.length) h += "<div class='carte'><p class='info'>Aucune charge justifiée pour " + esc(C.societe) + " en " + C.annee + ".</p></div>";
+    $("vueListe").innerHTML = h; montrer("vueListe"); brancher();
   }
 
   /* ---------- 💶 TVA : déclaration du mois M, payée par prélèvement eTax au plus tard le 10 de M+1 ---------- */
