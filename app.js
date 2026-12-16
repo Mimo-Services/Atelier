@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-16 RD";
+  var VERSION_APP = "2026-12-16 RE";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2742,7 +2742,7 @@
   }
 
   /* ---------- 📒 Comptabilité (comptable, Walid, DG) : export du mois par société, totaux TVA, pièces fiscales jusqu'à la clôture ---------- */
-  var CPT = { r: null, ouv: {}, onglet: "decl", ch: { societe: "AB", annee: new Date().getFullYear(), d: null } };
+  var CPT = { r: null, ouv: {}, onglet: "decl", ch: { societe: "AB", annee: new Date().getFullYear(), d: null }, is: { annee: 0, d: null } };
   function droitCompta() { var d = S.agent && S.formulaires && S.formulaires.droits; return !!(d && (d.comptable || d.validation === "DG" || d.validation === "Walid")); }
   function comptaNb() { return CPT.r ? (CPT.r.exports || []).filter(function (x) { return x.statut !== "Clôturé"; }).length : 0; }
   function afficherCompta(cle) {
@@ -2758,7 +2758,7 @@
     var brancherOnglets = function () { Array.prototype.forEach.call(document.querySelectorAll("[data-cpon]"), function (b) { b.onclick = function () { CPT.onglet = b.getAttribute("data-cpon"); rendreCompta(r); }; }); };
     if (CPT.onglet === "tva") { rendreTva(r, barre); brancherOnglets(); return; }
     if (CPT.onglet === "charges") { rendreCharges(r, barre); brancherOnglets(); return; }
-    if (CPT.onglet === "is") { $("vueListe").innerHTML = barre + "<div class='carte pleine'><h3>🏛️ IS</h3><p class='info'>En préparation : IMF (2 % du CA HT N-1, minimum 20 000 000 GNF, au plus tard le 10 janvier), acomptes (1/3 de l'IS N-1, 10 juin et 10 septembre), solde de l'IS N au 30 avril N+1.</p></div>"; montrer("vueListe"); brancherOnglets(); return; }
+    if (CPT.onglet === "is") { rendreIs(r, barre); brancherOnglets(); return; }
     var fr = function (x) { return String(x || "").split("-").reverse().join("/"); }, mo = function (m) { var M = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"], p = String(m).split("-"); return M[+p[1] - 1] + " " + p[0]; };
     var dir = r.role === "DG" || r.role === "Comptable" || r.role === "Walid";
     var att = (r.societes || []).map(function (s) { var A = (r.audits || {})[s] || []; return "<div>" + esc(s) + " : " + A.map(function (a) { var ok = a.au >= r.dernierJour; return (ok ? "✅ " : "⏳ ") + esc(a.compte) + " audité jusqu'au " + (a.au ? fr(a.au) : "—"); }).join(" · ") + "</div>"; }).join("");
@@ -2866,6 +2866,57 @@
           "<div class='info' style='margin:0'>" + esc(x.n) + " · " + esc(x.c) + (x.o ? " · " + esc(x.o) : "") + (x.tva ? " · HT " + g(x.ht) + " + TVA " + g(x.tva) : "") + " · " + esc(x.no) + (x.u ? " · <a href='" + esc(x.u) + "' target='_blank' rel='noopener'>facture</a>" : x.r ? " · justifié par le relevé" : "") + "</div></div>"; }).join("") + "</details>"; });
     if (!L.length) h += "<div class='carte'><p class='info'>Aucune charge justifiée pour " + esc(C.societe) + " en " + C.annee + ".</p></div>";
     $("vueListe").innerHTML = h; montrer("vueListe"); brancher();
+  }
+
+  /* ---------- 🏛️ IS : IMF (10/01), solde IS N-1 (30/04), acomptes (10/06, 10/09) ; IS de l'année en cours estimé et prévisionnel ---------- */
+  function rendreIs(r, barre) {
+    var I = CPT.is, D = I.d, g = function (n) { return gnf(Math.round(+n || 0)); }, fr = function (x) { return String(x || "").split("-").reverse().join("/"); };
+    var brancher = function () {
+      Array.prototype.forEach.call(document.querySelectorAll("[data-cpon]"), function (b) { b.onclick = function () { CPT.onglet = b.getAttribute("data-cpon"); rendreCompta(r); }; });
+      if ($("isAn")) $("isAn").onchange = function () { I.annee = +this.value; I.d = null; rendreIs(r, barre); };
+    };
+    if (!D || (I.annee && D.annee !== I.annee)) {
+      $("vueListe").innerHTML = barre + "<div class='carte'><p class='info'>⏳ Calcul de l'IS (chiffre d'affaires, charges, paiements)…</p></div>"; montrer("vueListe"); brancher();
+      var an = I.annee;
+      api({ api: "compta", op: "is", donnees: JSON.stringify({ annee: an }) }, 300000).then(function (rr) { if (I.annee !== an) return; I.d = rr; I.annee = rr.annee; if (S.navActif === "compta" && CPT.onglet === "is") rendreIs(r, barre); },
+        function (e) { $("vueListe").innerHTML = barre + "<div class='carte'><p class='info'>⛔ " + esc(e.message) + "</p></div>"; brancher(); });
+      return;
+    }
+    var Y = D.annee, P = D.params, COUL = { "Payé": "#2e7d32", "Rien à payer": "#2e7d32", "Crédit": "#1565c0", "À payer": "#e65100", "Partiel": "#e65100", "En retard": "#c62828", "À suivre": "#888" };
+    var h = barre + "<div class='carte pleine'><h3>🏛️ IS · cycle " + Y + "</h3><div class='info'>IMF " + Y + " = max(" + P.imf + " % du CA HT encaissé " + (Y - 1) + " ; " + g(P.min) + " GNF) au plus tard le 10/01/" + Y + " · acomptes = IS " + (Y - 1) + " ÷ 3 les 10/06 et 10/09 · " +
+      "solde IS " + Y + " = IS " + Y + " − (IMF + acomptes) le 30/04/" + (Y + 1) + " · IS = (CA HT − charges justifiées) × " + P.is + " %.</div>" +
+      "<div class='info'>Un paiement est reconnu s'il est saisi dans Finances en « Impôts et taxes » avec l'impôt IMF, 1er acompte, 2e acompte ou solde (année de paiement).</div>" +
+      "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'><select id='isAn' style='width:auto;flex:0 0 auto;margin:0'>" + [Y - 1, Y, Y + 1].map(function (a) { return "<option" + (a === Y ? " selected" : "") + ">" + a + "</option>"; }).join("") + "</select>" +
+      (D.dg ? "<button class='bouton second' id='isPar' style='width:auto;flex:0 0 auto;margin:0'>⚙️ Taux</button>" : "") + "</div></div>";
+    D.societes.forEach(function (o, k) {
+      var c = o.courant, n1 = o.isN1;
+      h += "<div class='carte pleine'><h3>" + esc(o.societe) + " · échéancier " + Y + "</h3>" + o.echeances.map(function (e) { var col = COUL[e.statut] || "#888";
+        return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne'><b style='flex:1'>" + esc(e.lib) + "</b><b style='flex:0;white-space:nowrap;color:" + col + "'>" + esc(e.statut) + "</b></div>" +
+          "<div class='ligne'><span style='flex:1' class='info'>au plus tard le " + fr(e.limite) + "<br>" + esc(e.base) + "</span><b style='flex:0;white-space:nowrap'>" + (e.du === null ? "—" : g(e.du) + " GNF") + "</b></div>" +
+          (e.paiements.length ? "<div class='info' style='margin:0'>🏦 " + e.paiements.map(function (p) { return g(p.montant) + " le " + fr(p.jour) + " (" + esc(p.no) + ")"; }).join(" · ") + "</div>" : "") + "</div>"; }).join("") +
+        "<div style='border-top:2px solid var(--bord);margin-top:6px;padding-top:6px'><b>IS " + (Y - 1) + " (base des acomptes)</b> : " + g(n1.montant) + " GNF" +
+        "<div class='info' style='margin:0'>" + (n1.source === "saisi" ? "saisi par " + esc(n1.par || "") : n1.source === "calcul" ? "calculé : (CA HT " + g(n1.ca) + " − charges " + g(n1.ch) + ") × " + P.is + " % — à remplacer par le montant des états financiers" : "à saisir") + "</div>" +
+        (D.peut ? "<button class='bouton second' data-iss='" + k + "' style='width:auto;margin:4px 0 0'>✏️ Saisir l'IS " + (Y - 1) + "</button>" : "") + "</div></div>";
+      h += "<div class='carte pleine'><h3>" + esc(o.societe) + " · IS " + c.annee + " (balance)</h3><table class='tab' style='width:100%'>" +
+        "<tr><td>CA HT encaissé à date</td><td style='text-align:right'>" + g(c.ca) + "</td></tr>" +
+        "<tr><td>− Charges justifiées à date</td><td style='text-align:right'>" + g(c.charges) + "</td></tr>" +
+        "<tr><td><b>= Résultat cumulé</b></td><td style='text-align:right'><b>" + g(c.resultat) + "</b></td></tr>" +
+        "<tr><td>IS estimé à date (" + P.is + " %)</td><td style='text-align:right'>" + g(c.is) + "</td></tr>" +
+        "<tr><td colspan='2' class='info' style='padding-top:8px'><b>Prévision</b> (carnet de commandes : factures émises non encaissées)</td></tr>" +
+        "<tr><td>+ Factures à encaisser HT</td><td style='text-align:right'>" + g(c.carnet) + "</td></tr>" +
+        "<tr><td><b>IS prévisionnel " + c.annee + "</b></td><td style='text-align:right'><b>" + g(c.isPrev) + "</b></td></tr>" +
+        "<tr><td>− Avances " + c.annee + " (IMF + 2 acomptes)<div class='info' style='margin:0'>dont payé : " + g(c.payeAvances) + "</div></td><td style='text-align:right'>" + g(c.avances) + "</td></tr>" +
+        "<tr><td><b>= Solde prévisionnel</b><div class='info' style='margin:0'>au 30/04/" + (c.annee + 1) + (c.soldePrev < 0 ? " · négatif = crédit (imputation : comptable)" : "") + "</div></td><td style='text-align:right;color:" + (c.soldePrev < 0 ? "#1565c0" : "inherit") + "'><b>" + g(c.soldePrev) + " GNF</b></td></tr></table></div>";
+    });
+    $("vueListe").innerHTML = h; montrer("vueListe"); brancher();
+    var envoyer = function (don, b) { if (b) b.disabled = true;
+      api({ api: "compta", op: "isSaisie", donnees: JSON.stringify(don) }, 60000).then(function (rr) { alert("✅ " + rr.titre + "\n" + (rr.message || "")); I.d = null; rendreIs(r, barre); }, function (e) { if (b) b.disabled = false; alert("⛔ " + e.message); }); };
+    Array.prototype.forEach.call(document.querySelectorAll("[data-iss]"), function (b) { b.onclick = function () { var o = D.societes[+b.getAttribute("data-iss")];
+      var m = prompt("IS " + (Y - 1) + " de " + o.societe + " (GNF, montant des états financiers).\nVide = revenir au calcul automatique.", o.isN1.source === "saisi" ? String(o.isN1.montant) : ""); if (m === null) return;
+      envoyer({ societe: o.societe, annee: Y - 1, is: m.trim() === "" ? null : m }, b); }; });
+    if ($("isPar")) $("isPar").onclick = function () {
+      var a = prompt("Taux IMF (% du CA HT N-1) :", P.imf); if (a === null) return; var b = prompt("Minimum IMF (GNF) :", P.min); if (b === null) return; var c = prompt("Taux IS (%) :", P.is); if (c === null) return;
+      envoyer({ params: { imf: a, min: b, is: c } }, this); };
   }
 
   /* ---------- 💶 TVA : déclaration du mois M, payée par prélèvement eTax au plus tard le 10 de M+1 ---------- */
