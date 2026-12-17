@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RN";
+  var VERSION_APP = "2026-12-17 RP";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1065,28 +1065,35 @@
                  "<div><label>Papier commun</label><select id='sbPap'>" + opt(src.papCommun) + "</select></div>" +
                  "<div><label>Feuillets / carnet pour tous</label><div class='ligne'><input id='sbFc' inputmode='numeric' placeholder='25'><button class='bouton second' id='sbFcOk' style='margin-top:6px'>Appliquer</button></div></div></div></div>" +
                  "<div class='carte'><div class='info'>Astuce : copiez des lignes depuis Excel (Nom, Qté, N° départ, Abrév., Format, Feuillets/carnet, Stock fini) et collez-les dans une case « Article ».</div>" +
-                 "<div class='tabPC'><table class='grilleBDC'><thead><tr><th>Article (nom sur BDC)</th><th>Qté BDC</th><th>N° départ</th><th>Abrév.</th><th>Format</th><th>F./carnet</th><th>Stock fini</th><th>Papier (si diff.)</th><th title='Groupe d&#39;étapes : chaque groupe a ses feuilles mères et ses étapes ; vide = Standard'>Groupe</th><th>Comp.</th><th></th></tr></thead><tbody id='sbLignes'></tbody></table></div>" +
+                 "<div id='sbBat' style='margin:6px 0'></div><div class='tabPC'><table class='grilleBDC'><thead><tr><th>Article (nom sur BDC)</th><th>Qté BDC</th><th title='Groupe d&#39;étapes : chaque groupe a ses feuilles mères et ses étapes ; vide = Standard'>Groupe</th><th title='BAT validé (Statut Prod) : seuls les articles cochés passent aux scénarios'>BAT</th><th>N° départ</th><th>Abrév.</th><th>Format</th><th>F./carnet</th><th>Stock fini</th><th>Papier (si diff.)</th><th>Comp.</th><th></th></tr></thead><tbody id='sbLignes'></tbody></table></div>" +
                  "<button class='bouton second' id='sbAjout' style='width:auto;display:inline-block;padding:8px 16px'>➕ Ligne</button> <button class='bouton second' id='sbAbrG' style='width:auto;display:inline-block;padding:8px 16px' title='Préfixe = 1re lettre du groupe (P-Just, S-Just…) ; Standard : sans préfixe'>🔤 Abréviations par groupe</button></div>"
               : "<label>Format fini commun (mm, L×H)</label><input id='sbFmt' placeholder='100x150' value='" + esc(src.commun) + "'>" +
                 "<label>Papier commun</label><select id='sbPap'>" + opt(src.papCommun) + "</select>" +
                 "<label>Feuillets / carnet pour tous (sauf composants)</label><div class='ligne'><input id='sbFc' inputmode='numeric' placeholder='25'><button class='bouton second' id='sbFcOk' style='margin-top:6px'>Appliquer</button></div></div>" +
-                "<div id='sbLignes'></div><button class='bouton second' id='sbAjout'>➕ Ligne</button><button class='bouton second' id='sbAbrG'>🔤 Abréviations par groupe</button>") +
+                "<div class='carte' id='sbBat'></div><div id='sbLignes'></div><button class='bouton second' id='sbAjout'>➕ Ligne</button><button class='bouton second' id='sbAbrG'>🔤 Abréviations par groupe</button>") +
       "<datalist id='sbGrL'>" + (function () { var v = {}; (src.lignes || []).forEach(function (l) { if (l.grp) v[l.grp] = 1; }); return Object.keys(v).map(function (g) { return "<option value='" + esc(g) + "'>"; }).join(""); })() + "</datalist>" +
       "<div class='info' style='margin:6px 0'>🧩 <b>Groupe d'étapes</b> : donnez le même nom aux articles qui suivent le même parcours (ex. « Principales », « Suites »). Chaque groupe a ses propres feuilles mères, donc ses propres étapes et ses lots ; vide = Standard.</div>" +
       "<div class='carte' id='sbTotal'></div><div class='carte' id='sbConf' style='display:none'></div>" +
       "<button class='bouton second' id='sbEnr'>💾 Enregistrer</button><button class='bouton' id='sbEnv'>✅ Enregistrer et envoyer dans Statut Prod</button>" +
       "<div id='sbMsg' class='info' style='margin-top:8px;white-space:pre-line'></div>";
     if (o.cible) o.cible.innerHTML = h; else { $("vueListe").innerHTML = h; montrer("vueListe"); }
+    // Case BAT d'une ligne : état de Statut Prod (colonne D) pour cette abréviation ; grisée si l'article n'y est pas encore.
+    var BATM = {}; (b.bat || []).forEach(function (a) { BATM[String(a.abr).toLowerCase()] = a; });
+    function caseBAT(abr, td) {
+      var a = BATM[String(abr || "").trim().toLowerCase()];
+      var cb = "<input type='checkbox' class='bt' style='width:auto'" + (a && a.bat ? " checked" : "") + (a ? "" : " disabled title='Pas encore dans Statut Prod : enregistrez et envoyez d&#39;abord'") + ">";
+      return td ? "<td style='text-align:center'>" + cb + "</td>" : "<label style='font-weight:400'>" + cb + " BAT validé</label>";
+    }
     function carte(l) {
       l = l || {}; var comp = /\(composant\)\s*$/i.test(l.nom || ""), nom = String(l.nom || "").replace(/\s*\(composant\)\s*$/i, "");
       if (o.table) {
         // PC / tablette : une ligne de tableau (mêmes classes que les cartes → même lecture).
         var tr = document.createElement("tr"); tr.className = "sbL";
         tr.innerHTML = "<td><input class='nm' value='" + esc(nom) + "'></td><td><input class='q' inputmode='decimal' value='" + esc(l.qte) + "'></td>" +
+          "<td><input class='gr' list='sbGrL' placeholder='Standard' style='min-width:90px' value='" + esc(l.grp) + "'></td>" + caseBAT(l.abr, true) +
           "<td><input class='dp' inputmode='numeric' value='" + esc(l.depart) + "'></td><td><input class='ab' value='" + esc(l.abr) + "'></td>" +
           "<td><input class='fm' placeholder='LxH' value='" + esc(l.fmt) + "'></td><td><input class='fc' inputmode='numeric' placeholder='1' value='" + esc(l.fc) + "'></td>" +
           "<td><input class='sf' inputmode='numeric' placeholder='0' value='" + esc(l.sf) + "'></td><td><select class='pp'>" + opt(l.pap) + "</select></td>" +
-          "<td><input class='gr' list='sbGrL' placeholder='Standard' style='min-width:90px' value='" + esc(l.grp) + "'></td>" +
           "<td style='text-align:center'><input type='checkbox' class='cp' title='Composant (non facturé)'" + (comp ? " checked" : "") + "></td>" +
           "<td><button class='lien' style='color:#ff8a80;font-size:18px' title='Supprimer'>✖</button>" + (l.etat ? "<div class='info' style='font-size:11px'>" + esc(l.etat) + "</div>" : "") + "</td>";
         tr.querySelector(".lien").onclick = function () { tr.remove(); total(); };
@@ -1111,7 +1118,7 @@
         "<div class='ligne'><div><label>Qté BDC</label><input class='q' inputmode='decimal' value='" + esc(l.qte) + "'></div><div><label>N° départ</label><input class='dp' inputmode='numeric' value='" + esc(l.depart) + "'></div><div><label>Abrév.</label><input class='ab' value='" + esc(l.abr) + "'></div></div>" +
         "<div class='ligne'><div><label>Format (si diff.)</label><input class='fm' placeholder='LxH' value='" + esc(l.fmt) + "'></div><div><label>Feuillets / carnet</label><input class='fc' inputmode='numeric' placeholder='1' value='" + esc(l.fc) + "'></div><div><label>Stock fini</label><input class='sf' inputmode='numeric' placeholder='0' value='" + esc(l.sf) + "'></div></div>" +
         "<label>Papier (si différent)</label><select class='pp'>" + opt(l.pap) + "</select>" +
-        "<label>Groupe d'étapes (vide = Standard)</label><input class='gr' list='sbGrL' placeholder='Standard' value='" + esc(l.grp) + "'>" +
+        "<label>Groupe d'étapes (vide = Standard)</label><input class='gr' list='sbGrL' placeholder='Standard' value='" + esc(l.grp) + "'>" + caseBAT(l.abr, false) +
         "<label style='font-weight:400'><input type='checkbox' class='cp' style='width:auto'" + (comp ? " checked" : "") + "> Composant (couverture, dossier… non facturé)</label>" +
         (l.etat ? "<div class='info'>" + esc(l.etat) + "</div>" : "");
       d.querySelector(".lien").onclick = function () { d.remove(); total(); };
@@ -1147,6 +1154,29 @@
       if (hs.length) $("sbHs").textContent = hs.map(function (l) { return l.nom + " → " + l.qte; }).join(" ; ");
     }
     (src.lignes.length ? src.lignes : [{}]).forEach(carte); total();
+    // ✅ BAT validé (Statut Prod, colonne D) : seuls ces articles passent aux scénarios et à l'imposition.
+    // ✅ BAT : colonne de la grille (Statut Prod, colonne D) ; seuls les articles cochés passent aux scénarios et à l'imposition.
+    (function dessinerBAT() {
+      var C = $("sbBat"); if (!C) return;
+      var A = b.bat || [], att = batEnAttente(b.libelle), nb = A.filter(function (a) { return a.bat; }).length;
+      C.innerHTML = "<div class='ligne' style='align-items:center'><div class='info' style='flex:2'>✅ <b>BAT validé</b> : " + nb + " / " + A.length + " article(s)" +
+        (A.length ? "" : " — envoyez d'abord la saisie dans Statut Prod") + (att ? " · ⏳ modification en attente d'envoi" : "") + "</div>" +
+        "<button class='bouton second' id='sbBatTout' style='margin-top:0;width:auto;padding:8px 16px'>☑️ Sélectionner tout (BAT)</button>" +
+        "<button class='bouton' id='sbBatOk' style='margin-top:0;width:auto;padding:8px 16px'>💾 Enregistrer les BAT</button></div>" +
+        "<div id='sbBatMsg' class='info' style='white-space:pre-line'></div>";
+      $("sbBatTout").onclick = function () { Array.prototype.forEach.call(document.querySelectorAll(".sbL .bt"), function (x) { if (!x.disabled) x.checked = true; }); $("sbBatMsg").textContent = "Tout est sélectionné : décochez les articles sans BAT, puis 💾 Enregistrer les BAT."; };
+      $("sbBatOk").onclick = function () {
+        var m = {}, n = 0;
+        Array.prototype.forEach.call(document.querySelectorAll(".sbL"), function (c) {
+          var x = c.querySelector(".bt"); if (!x || x.disabled) return;
+          var a = BATM[c.querySelector(".ab").value.trim().toLowerCase()]; if (!a) return;
+          if (a.bat !== x.checked && !(a.abr in m)) { m[a.abr] = x.checked; n++; }
+        });
+        if (!n) { $("sbBatMsg").textContent = "Aucun changement de BAT."; return; }
+        $("sbBatOk").disabled = true; $("sbBatMsg").textContent = "⏳ Envoi…";
+        envoyerBAT(b, m).then(function (r) { if ($("sbBatMsg")) { dessinerBAT(); $("sbBatMsg").textContent = (r.enAttente ? "📥 " : r.ok ? "✅ " : "⛔ ") + (r.titre || "") + "\n" + (r.message || ""); } });
+      };
+    })();
     $("sbAjout").onclick = function () { carte({}); };
     // 🔤 Abréviations par groupe : « P-Just », « S-Just »… (1re lettre du groupe) ; Standard = sans préfixe. Avant publication seulement.
     if ($("sbAbrG")) $("sbAbrG").onclick = function () {
@@ -7338,6 +7368,17 @@
   var SHIM_SCEN = "<script>(function(){function mk(s,f){return{withSuccessHandler:function(x){return mk(x,f);},withFailureHandler:function(y){return mk(s,y);}," +
     "retenirScenarioMontage:function(b,sc,r){parent.ATELIER.planifRetenir(b,sc,r).then(s,function(e){if(f)f(e);});}};}" +
     "window.google={script:{run:mk(null,null),host:{close:function(){parent.ATELIER.fermerFM();}}}};})();<\/script>";
+  function batEnAttente(lib) { return S.file.filter(function (x) { return x.type === "planif" && x.op === "bat" && x.donnees.bdc === lib; })[0] || null; }
+  // BAT validé / retiré depuis l'app : { abr: true/false } → Statut Prod (colonne D), puis rechargement de ce BDC.
+  function envoyerBAT(b, m) {
+    (b.bat || []).forEach(function (a) { if (a.abr in m) a.bat = m[a.abr]; });
+    ecrire("planif", S.planif);
+    var ks = Object.keys(m), oui = ks.filter(function (k) { return m[k]; }), non = ks.filter(function (k) { return !m[k]; });
+    var it = { type: "planif", op: "bat", jeton: nouveauJeton(), horodatage: Date.now(), agent: S.agent.nom, code: S.agent.code,
+               donnees: { id: b.id, bdc: b.libelle, bat: m }, titre: "BAT validé",
+               resume: b.libelle + (oui.length ? " · ✅ " + oui.join(", ") : "") + (non.length ? " · ✖ " + non.join(", ") : ""), essais: 0 };
+    return soumettre(it).then(function (r) { if (r.ok && !r.enAttente) return rafraichirPlanif(b.id).then(function () { return r; }, function () { return r; }); return r; });
+  }
   function scenEnAttente(lib) { return S.file.filter(function (x) { return x.type === "planif" && x.op === "retenirScenario" && x.donnees.bdc === lib; })[0] || null; }
   // Même signature que le serveur (signatureTypesFM) : planches, poses, nombre, article réservé.
   function signatureTypesFM(types) {
@@ -7355,7 +7396,19 @@
     function lancer(sc) {
       if (!sc) { alert("Articles à imposer inconnus sur cet appareil pour ce BDC : synchronisez (⟳) avec réseau (les feuilles mères doivent être envoyées)."); return; }
       if (sc.erreur) { alert("Scénarios : " + sc.erreur); return; }
-      if (!sc.articles.length && !sc.sansFormat.length) { alert("Aucun article à imposer pour « " + b.libelle + " ».\n\n" + (sc.exclus.length ? "Exclus : " + sc.exclus.map(function (x) { return x.abr + " (" + x.motif + ")"; }).join(", ") : "")); return; }
+      if (!sc.articles.length && !sc.sansFormat.length) {
+        var sansBat = sc.exclus.filter(function (x) { return /BAT/i.test(x.motif); }).map(function (x) { return x.abr; });
+        var txt = "Aucun article à imposer pour « " + b.libelle + " ».\n\n" + (sc.exclus.length ? "Exclus : " + sc.exclus.map(function (x) { return x.abr + " (" + x.motif + ")"; }).join(", ") : "");
+        if (!sansBat.length) { alert(txt); return; }
+        if (!confirm(txt + "\n\n✅ Valider maintenant le BAT de ces " + sansBat.length + " article(s) ?\n(Annuler : choisir article par article dans l'onglet Lignes, carte « ✅ BAT validé »)")) return;
+        var m = {}; sansBat.forEach(function (a) { m[a] = true; });
+        envoyerBAT(b, m).then(function (r) {
+          if (r.enAttente) { alert("📥 BAT en attente d'envoi (hors ligne). Relancez les scénarios après synchronisation."); return; }
+          if (!r.ok) { alert("⛔ " + (r.titre || "") + "\n" + (r.message || "")); return; }
+          alert("✅ " + (r.message || "BAT validé") + "\n\nRelancez 🧩 Scénarios de montage.");
+        });
+        return;
+      }
       if (!sc.articles.length) { alert("Format fini manquant pour ce BDC : complétez la saisie BDC (format commun ou par ligne) et envoyez-la dans Statut Prod."); return; }
       var PAPM = P.papiersMontage || [];
       var ctx = {}; Object.keys(P.scenReglages || {}).forEach(function (k) { ctx[k] = P.scenReglages[k]; });
