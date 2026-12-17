@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RJ";
+  var VERSION_APP = "2026-12-17 RK";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1056,12 +1056,14 @@
                  "<div><label>Papier commun</label><select id='sbPap'>" + opt(src.papCommun) + "</select></div>" +
                  "<div><label>Feuillets / carnet pour tous</label><div class='ligne'><input id='sbFc' inputmode='numeric' placeholder='25'><button class='bouton second' id='sbFcOk' style='margin-top:6px'>Appliquer</button></div></div></div></div>" +
                  "<div class='carte'><div class='info'>Astuce : copiez des lignes depuis Excel (Nom, Qté, N° départ, Abrév., Format, Feuillets/carnet, Stock fini) et collez-les dans une case « Article ».</div>" +
-                 "<div class='tabPC'><table class='grilleBDC'><thead><tr><th>Article (nom sur BDC)</th><th>Qté BDC</th><th>N° départ</th><th>Abrév.</th><th>Format</th><th>F./carnet</th><th>Stock fini</th><th>Papier (si diff.)</th><th>Comp.</th><th></th></tr></thead><tbody id='sbLignes'></tbody></table></div>" +
+                 "<div class='tabPC'><table class='grilleBDC'><thead><tr><th>Article (nom sur BDC)</th><th>Qté BDC</th><th>N° départ</th><th>Abrév.</th><th>Format</th><th>F./carnet</th><th>Stock fini</th><th>Papier (si diff.)</th><th title='Groupe d&#39;étapes : chaque groupe a ses feuilles mères et ses étapes ; vide = Standard'>Groupe</th><th>Comp.</th><th></th></tr></thead><tbody id='sbLignes'></tbody></table></div>" +
                  "<button class='bouton second' id='sbAjout' style='width:auto;display:inline-block;padding:8px 16px'>➕ Ligne</button></div>"
               : "<label>Format fini commun (mm, L×H)</label><input id='sbFmt' placeholder='100x150' value='" + esc(src.commun) + "'>" +
                 "<label>Papier commun</label><select id='sbPap'>" + opt(src.papCommun) + "</select>" +
                 "<label>Feuillets / carnet pour tous (sauf composants)</label><div class='ligne'><input id='sbFc' inputmode='numeric' placeholder='25'><button class='bouton second' id='sbFcOk' style='margin-top:6px'>Appliquer</button></div></div>" +
                 "<div id='sbLignes'></div><button class='bouton second' id='sbAjout'>➕ Ligne</button>") +
+      "<datalist id='sbGrL'>" + (function () { var v = {}; (src.lignes || []).forEach(function (l) { if (l.grp) v[l.grp] = 1; }); return Object.keys(v).map(function (g) { return "<option value='" + esc(g) + "'>"; }).join(""); })() + "</datalist>" +
+      "<div class='info' style='margin:6px 0'>🧩 <b>Groupe d'étapes</b> : donnez le même nom aux articles qui suivent le même parcours (ex. « Principales », « Suites »). Chaque groupe a ses propres feuilles mères, donc ses propres étapes et ses lots ; vide = Standard.</div>" +
       "<div class='carte' id='sbTotal'></div><div class='carte' id='sbConf' style='display:none'></div>" +
       "<button class='bouton second' id='sbEnr'>💾 Enregistrer</button><button class='bouton' id='sbEnv'>✅ Enregistrer et envoyer dans Statut Prod</button>" +
       "<div id='sbMsg' class='info' style='margin-top:8px;white-space:pre-line'></div>";
@@ -1075,6 +1077,7 @@
           "<td><input class='dp' inputmode='numeric' value='" + esc(l.depart) + "'></td><td><input class='ab' value='" + esc(l.abr) + "'></td>" +
           "<td><input class='fm' placeholder='LxH' value='" + esc(l.fmt) + "'></td><td><input class='fc' inputmode='numeric' placeholder='1' value='" + esc(l.fc) + "'></td>" +
           "<td><input class='sf' inputmode='numeric' placeholder='0' value='" + esc(l.sf) + "'></td><td><select class='pp'>" + opt(l.pap) + "</select></td>" +
+          "<td><input class='gr' list='sbGrL' placeholder='Standard' style='min-width:90px' value='" + esc(l.grp) + "'></td>" +
           "<td style='text-align:center'><input type='checkbox' class='cp' title='Composant (non facturé)'" + (comp ? " checked" : "") + "></td>" +
           "<td><button class='lien' style='color:#ff8a80;font-size:18px' title='Supprimer'>✖</button>" + (l.etat ? "<div class='info' style='font-size:11px'>" + esc(l.etat) + "</div>" : "") + "</td>";
         tr.querySelector(".lien").onclick = function () { tr.remove(); total(); };
@@ -1099,6 +1102,7 @@
         "<div class='ligne'><div><label>Qté BDC</label><input class='q' inputmode='decimal' value='" + esc(l.qte) + "'></div><div><label>N° départ</label><input class='dp' inputmode='numeric' value='" + esc(l.depart) + "'></div><div><label>Abrév.</label><input class='ab' value='" + esc(l.abr) + "'></div></div>" +
         "<div class='ligne'><div><label>Format (si diff.)</label><input class='fm' placeholder='LxH' value='" + esc(l.fmt) + "'></div><div><label>Feuillets / carnet</label><input class='fc' inputmode='numeric' placeholder='1' value='" + esc(l.fc) + "'></div><div><label>Stock fini</label><input class='sf' inputmode='numeric' placeholder='0' value='" + esc(l.sf) + "'></div></div>" +
         "<label>Papier (si différent)</label><select class='pp'>" + opt(l.pap) + "</select>" +
+        "<label>Groupe d'étapes (vide = Standard)</label><input class='gr' list='sbGrL' placeholder='Standard' value='" + esc(l.grp) + "'>" +
         "<label style='font-weight:400'><input type='checkbox' class='cp' style='width:auto'" + (comp ? " checked" : "") + "> Composant (couverture, dossier… non facturé)</label>" +
         (l.etat ? "<div class='info'>" + esc(l.etat) + "</div>" : "");
       d.querySelector(".lien").onclick = function () { d.remove(); total(); };
@@ -1111,7 +1115,8 @@
       Array.prototype.forEach.call(document.querySelectorAll(".sbL"), function (c) {
         var n = c.querySelector(".nm").value.trim(); if (!n) return;
         L.push({ nom: n + (c.querySelector(".cp").checked ? " (composant)" : ""), qte: c.querySelector(".q").value, depart: c.querySelector(".dp").value,
-                 abr: c.querySelector(".ab").value, fmt: c.querySelector(".fm").value, fc: c.querySelector(".fc").value, pap: c.querySelector(".pp").value, sf: c.querySelector(".sf").value });
+                 abr: c.querySelector(".ab").value, fmt: c.querySelector(".fm").value, fc: c.querySelector(".fc").value, pap: c.querySelector(".pp").value, sf: c.querySelector(".sf").value,
+                 grp: c.querySelector(".gr") ? c.querySelector(".gr").value.trim() : "" });
       });
       return L;
     }
