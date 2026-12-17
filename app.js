@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RM";
+  var VERSION_APP = "2026-12-17 RN";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1066,11 +1066,11 @@
                  "<div><label>Feuillets / carnet pour tous</label><div class='ligne'><input id='sbFc' inputmode='numeric' placeholder='25'><button class='bouton second' id='sbFcOk' style='margin-top:6px'>Appliquer</button></div></div></div></div>" +
                  "<div class='carte'><div class='info'>Astuce : copiez des lignes depuis Excel (Nom, Qté, N° départ, Abrév., Format, Feuillets/carnet, Stock fini) et collez-les dans une case « Article ».</div>" +
                  "<div class='tabPC'><table class='grilleBDC'><thead><tr><th>Article (nom sur BDC)</th><th>Qté BDC</th><th>N° départ</th><th>Abrév.</th><th>Format</th><th>F./carnet</th><th>Stock fini</th><th>Papier (si diff.)</th><th title='Groupe d&#39;étapes : chaque groupe a ses feuilles mères et ses étapes ; vide = Standard'>Groupe</th><th>Comp.</th><th></th></tr></thead><tbody id='sbLignes'></tbody></table></div>" +
-                 "<button class='bouton second' id='sbAjout' style='width:auto;display:inline-block;padding:8px 16px'>➕ Ligne</button></div>"
+                 "<button class='bouton second' id='sbAjout' style='width:auto;display:inline-block;padding:8px 16px'>➕ Ligne</button> <button class='bouton second' id='sbAbrG' style='width:auto;display:inline-block;padding:8px 16px' title='Préfixe = 1re lettre du groupe (P-Just, S-Just…) ; Standard : sans préfixe'>🔤 Abréviations par groupe</button></div>"
               : "<label>Format fini commun (mm, L×H)</label><input id='sbFmt' placeholder='100x150' value='" + esc(src.commun) + "'>" +
                 "<label>Papier commun</label><select id='sbPap'>" + opt(src.papCommun) + "</select>" +
                 "<label>Feuillets / carnet pour tous (sauf composants)</label><div class='ligne'><input id='sbFc' inputmode='numeric' placeholder='25'><button class='bouton second' id='sbFcOk' style='margin-top:6px'>Appliquer</button></div></div>" +
-                "<div id='sbLignes'></div><button class='bouton second' id='sbAjout'>➕ Ligne</button>") +
+                "<div id='sbLignes'></div><button class='bouton second' id='sbAjout'>➕ Ligne</button><button class='bouton second' id='sbAbrG'>🔤 Abréviations par groupe</button>") +
       "<datalist id='sbGrL'>" + (function () { var v = {}; (src.lignes || []).forEach(function (l) { if (l.grp) v[l.grp] = 1; }); return Object.keys(v).map(function (g) { return "<option value='" + esc(g) + "'>"; }).join(""); })() + "</datalist>" +
       "<div class='info' style='margin:6px 0'>🧩 <b>Groupe d'étapes</b> : donnez le même nom aux articles qui suivent le même parcours (ex. « Principales », « Suites »). Chaque groupe a ses propres feuilles mères, donc ses propres étapes et ses lots ; vide = Standard.</div>" +
       "<div class='carte' id='sbTotal'></div><div class='carte' id='sbConf' style='display:none'></div>" +
@@ -1148,6 +1148,23 @@
     }
     (src.lignes.length ? src.lignes : [{}]).forEach(carte); total();
     $("sbAjout").onclick = function () { carte({}); };
+    // 🔤 Abréviations par groupe : « P-Just », « S-Just »… (1re lettre du groupe) ; Standard = sans préfixe. Avant publication seulement.
+    if ($("sbAbrG")) $("sbAbrG").onclick = function () {
+      if ((b.tirages || []).some(function (t) { return /publi/i.test(t.statut || ""); })) { alert("⛔ Des impositions de ce BDC sont déjà publiées : les abréviations ne peuvent plus changer (lots et fiches les utilisent)."); return; }
+      var R = Array.prototype.map.call(document.querySelectorAll(".sbL"), function (c) { return { c: c, nom: c.querySelector(".nm").value.trim(), ab: c.querySelector(".ab"), gr: c.querySelector(".gr") ? c.querySelector(".gr").value.trim() : "" }; }).filter(function (x) { return x.nom; });
+      var cle = function (n) { return String(n).replace(/^\(\s*suite\s*\)\s*/i, "").replace(/\s+/g, " ").trim().toLowerCase(); };
+      var nu = function (a) { return String(a || "").replace(/^[A-Za-z]-/, "").trim(); };
+      // Base commune par nom d'article (sans « (Suite) ») : l'abréviation la plus courte déjà saisie pour ce nom.
+      var base = {}; R.forEach(function (x) { var a = nu(x.ab.value); if (!a) return; var k = cle(x.nom); if (!base[k] || a.length < base[k].length) base[k] = a.replace(/\d+$/, "") || a; });
+      var pris = {}, n = 0;
+      R.forEach(function (x) {
+        var b0 = base[cle(x.nom)] || nu(x.ab.value); if (!b0) return;
+        var g = x.gr && !/^standard$/i.test(x.gr) ? x.gr.charAt(0).toUpperCase() + "-" : "", a = g + b0, k = 2;
+        while (pris[a.toLowerCase()]) a = g + b0 + (k++);
+        pris[a.toLowerCase()] = 1; if (x.ab.value !== a) { x.ab.value = a; n++; }
+      });
+      alert(n ? "🔤 " + n + " abréviation(s) mise(s) à jour (préfixe du groupe).\nVérifiez puis « Enregistrer et envoyer dans Statut Prod »." : "Abréviations déjà conformes.");
+    };
     if ($("sbFM")) $("sbFM").onclick = function () { ouvrirFeuilleMere(b.id); };
     if ($("sbScen")) $("sbScen").onclick = function () { ouvrirScenarios(b.id); };
     if ($("pubGo")) $("pubGo").onclick = function () { publierCoches(b); };
