@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RI";
+  var VERSION_APP = "2026-12-17 RJ";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2837,8 +2837,43 @@
     var tete = barre + "<div class='carte pleine'><h3>🧾 Charges déductibles</h3><div class='info'>Charges justifiées (factures jointes, assujetties ou non ; prélèvements bancaires justifiés par le relevé) + forfait « commission de démarchage » (% du CA HT encaissé, sans justificatif) + effort comptable (d'après le bilan saisi dans l'onglet IS). " +
       "Exclus : dépenses personnelles DG, commissions de la rubrique Commercial, alimentations et virements internes, TVA, IMF, acomptes et solde d'IS.</div>" +
       "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'>" + (r.societes || ["AB", "M2S"]).map(function (so) { return "<button class='bouton" + (C.societe === so ? "" : " second") + "' data-chs='" + so + "' style='width:auto;flex:0 0 auto;margin:0'>" + esc(so) + "</button>"; }).join("") +
-      "<select id='chAn' style='width:auto;flex:0 0 auto;margin:0'>" + [an0, an0 - 1].map(function (a) { return "<option" + (a === C.annee ? " selected" : "") + ">" + a + "</option>"; }).join("") + "</select></div></div>";
+      "<select id='chAn' style='width:auto;flex:0 0 auto;margin:0'>" + [an0, an0 - 1].map(function (a) { return "<option" + (a === C.annee ? " selected" : "") + ">" + a + "</option>"; }).join("") + "</select>" +
+      "<button class='bouton second' id='chHbN' style='width:auto;flex:0 0 auto;margin:0'>➕ Facture hors Base</button></div></div>";
+    if (C.form) { var b0 = C.form.brut || {}, DEV = ["GNF", "EUR", "USD", "TND", "CNY", "XOF"];
+      tete += "<div class='carte pleine' style='border-left:4px solid #6a1b9a'><h3>" + (C.form.id ? "✏️ " + esc(C.form.id) : "➕ Facture hors Base · " + esc(C.societe)) + "</h3>" +
+        "<div class='info'>Facture payée avant Base ou hors Finances : comptée dans les charges justifiées (IS) du mois de la facture, pas dans la TVA déductible. Indépendante de Finances et de Base.</div>" +
+        "<div class='ligne'><div><label>Date de la facture</label><input type='date' id='hbD' value='" + esc(b0.date || "") + "'></div><div><label>N° facture</label><input id='hbR' value='" + esc(b0.ref || "") + "'></div></div>" +
+        "<div class='ligne'><div><label>Fournisseur</label><input id='hbF' value='" + esc(b0.fournisseur || "") + "'></div><div><label>NIF</label><input id='hbN' value='" + esc(b0.nif || "") + "'></div></div>" +
+        "<label>Objet</label><input id='hbO' value='" + esc(b0.objet || "") + "'>" +
+        "<div class='ligne'><div><label>Nature</label><select id='hbNa'>" + NAT.slice(0, 3).map(function (n) { return "<option" + (n === (b0.nature || "Exploitation") ? " selected" : "") + ">" + n + "</option>"; }).join("") + "</select></div>" +
+        "<div><label>Devise</label><select id='hbDv'>" + DEV.map(function (d) { return "<option" + (d === (b0.devise || "GNF") ? " selected" : "") + ">" + d + "</option>"; }).join("") + "</select></div>" +
+        "<div id='hbTxB'><label>Taux → GNF</label><input id='hbTx' inputmode='decimal' value='" + esc(b0.devise && b0.devise !== "GNF" ? b0.taux : "") + "'></div></div>" +
+        "<div class='ligne'><div><label>Montant HT</label><input id='hbH' inputmode='decimal' value='" + esc(b0.ht || "") + "'></div><div><label>TVA (0 si aucune)</label><input id='hbT' inputmode='decimal' value='" + esc(b0.tva || "") + "'></div></div><div id='hbG' class='info'></div>" +
+        champFichiers("chHbF") + (C.form.id ? "<div class='info'>Pièce déjà jointe : n'ajoutez un fichier que pour la compléter.</div>" : "") +
+        "<div class='ligne' style='gap:6px;margin-top:6px'><button class='bouton' id='hbOk'>✅ Enregistrer</button><button class='bouton second' id='hbX'>Annuler</button></div><div class='info' id='hbM'></div></div>"; }
     var brancher = function () {
+      if ($("chHbN")) $("chHbN").onclick = function () { C.form = C.form && !C.form.id ? null : {}; rendreCharges(r, barre); };
+      if ($("hbOk")) {
+        lierFichiers("chHbF");
+        var nbv = function (id) { var x = String($(id).value || "").replace(/[\s\u202f]/g, "").replace(",", "."); return x === "" ? NaN : +x; };
+        var majHb = function () { var dv = $("hbDv").value; $("hbTxB").style.display = dv === "GNF" ? "none" : ""; var tx = dv === "GNF" ? 1 : nbv("hbTx"), h = nbv("hbH"), t = nbv("hbT") || 0;
+          $("hbG").textContent = h > 0 && tx > 0 ? "HT " + gnf(Math.round(h * tx)) + " GNF" + (t ? " · TVA " + gnf(Math.round(t * tx)) + " GNF" : "") : ""; };
+        ["hbDv", "hbTx", "hbH", "hbT"].forEach(function (id) { $(id).oninput = majHb; $(id).onchange = majHb; }); majHb();
+        $("hbX").onclick = function () { C.form = null; rendreCharges(r, barre); };
+        $("hbOk").onclick = function () {
+          var don = { action: C.form.id ? "modifier" : "ajouter", id: C.form.id || "", societe: C.societe, date: $("hbD").value, ref: $("hbR").value, fournisseur: $("hbF").value, nif: $("hbN").value, objet: $("hbO").value,
+            nature: $("hbNa").value, devise: $("hbDv").value, taux: $("hbTx").value, ht: $("hbH").value, tva: $("hbT").value, fichiers: FICH.chHbF || [] };
+          if (!don.date || !don.ref.trim() || !don.fournisseur.trim() || !don.objet.trim() || !(nbv("hbH") > 0)) { $("hbM").textContent = "⛔ Date, n° facture, fournisseur, objet et montant HT."; return; }
+          if (!C.form.id && !don.fichiers.length) { $("hbM").textContent = "⛔ Joignez la facture (photo ou PDF)."; return; }
+          var b = this; b.disabled = true; b.textContent = "⏳ Envoi…";
+          api({ api: "compta", op: "chHB", donnees: JSON.stringify(don) }, 180000).then(function (rr) { alert("✅ " + rr.titre + "\n" + (rr.message || "")); C.form = null; C.d = null; rendreCharges(r, barre); },
+            function (e) { b.disabled = false; b.textContent = "✅ Enregistrer"; $("hbM").textContent = "⛔ " + e.message; });
+        };
+      }
+      var LH = {}; ((C.d && C.d.lignes) || []).forEach(function (x) { if (x.k === "hb") LH[x.id] = x; });
+      Array.prototype.forEach.call(document.querySelectorAll("[data-hbe]"), function (b) { b.onclick = function () { var x = LH[b.getAttribute("data-hbe")]; if (!x) return; C.form = { id: x.id, brut: x.brut }; rendreCharges(r, barre); window.scrollTo(0, 0); }; });
+      Array.prototype.forEach.call(document.querySelectorAll("[data-hbd]"), function (b) { b.onclick = function () { var x = LH[b.getAttribute("data-hbd")]; if (!x || !confirm("Supprimer la facture " + x.id + " (" + x.f + ") des charges ?")) return;
+        b.disabled = true; api({ api: "compta", op: "chHB", donnees: JSON.stringify({ action: "supprimer", id: x.id }) }, 60000).then(function (rr) { alert("✅ " + rr.titre + "\n" + (rr.message || "")); C.d = null; rendreCharges(r, barre); }, function (e) { b.disabled = false; alert("⛔ " + e.message); }); }; });
       Array.prototype.forEach.call(document.querySelectorAll("[data-chs]"), function (b) { b.onclick = function () { C.societe = b.getAttribute("data-chs"); C.d = null; rendreCharges(r, barre); }; });
       if ($("chAn")) $("chAn").onchange = function () { C.annee = +this.value; C.d = null; rendreCharges(r, barre); };
       Array.prototype.forEach.call(document.querySelectorAll("[data-cpon]"), function (b) { b.onclick = function () { CPT.onglet = b.getAttribute("data-cpon"); rendreCompta(r); }; });
@@ -2864,7 +2899,8 @@
     Object.keys(M).map(Number).sort(function (a, b) { return b - a; }).forEach(function (m) { var z = M[m];
       h += "<details class='carte pleine'><summary style='cursor:pointer'><b>" + MO[m] + " " + C.annee + "</b> · " + z.L.length + " charge(s) · HT " + g(z.ht) + "</summary>" + z.L.map(function (x) {
         return "<div style='border-top:1px solid var(--bord);padding:5px 0;font-size:13px'><div class='ligne' style='gap:6px'><span style='flex:1'>" + x.j.split("-").reverse().join("/") + " · <b>" + esc(x.f || "—") + "</b>" + (x.a ? " · <span style='color:#2e7d32'>TVA</span>" : "") + "</span><b style='flex:0;white-space:nowrap'>" + g(x.ttc) + "</b></div>" +
-          "<div class='info' style='margin:0'>" + esc(x.n) + (x.c !== x.n ? " · " + esc(x.c) : "") + (x.o ? " · " + esc(x.o) : "") + (x.tva ? " · HT " + g(x.ht) + " + TVA " + g(x.tva) : "") + (x.k ? "" : " · " + esc(x.no)) + (x.u ? " · <a href='" + esc(x.u) + "' target='_blank' rel='noopener'>facture</a>" : x.r === "relevé" ? " · justifié par le relevé" : "") + "</div></div>"; }).join("") + "</details>"; });
+          "<div class='info' style='margin:0'>" + esc(x.n) + (x.c !== x.n ? " · " + esc(x.c) : "") + (x.o ? " · " + esc(x.o) : "") + (x.tva ? " · HT " + g(x.ht) + " + TVA " + g(x.tva) : "") + (x.k ? "" : " · " + esc(x.no)) + (x.u ? " · <a href='" + esc(x.u) + "' target='_blank' rel='noopener'>facture</a>" : x.r === "relevé" ? " · justifié par le relevé" : "") +
+          (x.k === "hb" ? "<br>➕ " + esc(x.id) + " · saisie hors Base" + (x.par ? " par " + esc(x.par) : "") + " <button class='lien' data-hbe='" + esc(x.id) + "'>✏️ modifier</button> <button class='lien' data-hbd='" + esc(x.id) + "'>🗑️ supprimer</button>" : "") + "</div></div>"; }).join("") + "</details>"; });
     if (!L.length) h += "<div class='carte'><p class='info'>Aucune charge justifiée pour " + esc(C.societe) + " en " + C.annee + ".</p></div>";
     $("vueListe").innerHTML = h; montrer("vueListe"); brancher();
   }
