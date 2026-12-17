@@ -1065,7 +1065,7 @@
                  "<div><label>Papier commun</label><select id='sbPap'>" + opt(src.papCommun) + "</select></div>" +
                  "<div><label>Feuillets / carnet pour tous</label><div class='ligne'><input id='sbFc' inputmode='numeric' placeholder='25'><button class='bouton second' id='sbFcOk' style='margin-top:6px'>Appliquer</button></div></div></div></div>" +
                  "<div class='carte'><div class='info'>Astuce : copiez des lignes depuis Excel (Nom, Qté, N° départ, Abrév., Format, Feuillets/carnet, Stock fini) et collez-les dans une case « Article ».</div>" +
-                 "<div id='sbBat' style='margin:6px 0'></div><div class='tabPC'><table class='grilleBDC'><thead><tr><th>Article (nom sur BDC)</th><th>Qté BDC</th><th title='Groupe d&#39;étapes : chaque groupe a ses feuilles mères et ses étapes ; vide = Standard'>Groupe</th><th title='BAT validé (Statut Prod) : seuls les articles cochés passent aux scénarios'>BAT</th><th>N° départ</th><th>Abrév.</th><th>Format</th><th>F./carnet</th><th>Stock fini</th><th>Papier (si diff.)</th><th>Comp.</th><th></th></tr></thead><tbody id='sbLignes'></tbody></table></div>" +
+                 "<div id='sbBat' style='margin:6px 0'></div><div class='tabPC'><table class='grilleBDC'><thead><tr><th>Article (nom sur BDC)</th><th>Qté BDC</th><th title='Groupe d&#39;étapes : chaque groupe a ses feuilles mères et ses étapes ; vide = Standard'>Groupe</th><th title='BAT validé (Statut Prod) : seuls les articles cochés passent aux scénarios'>BAT</th><th>Stock fini</th><th>N° départ</th><th>Abrév.</th><th>Format</th><th>F./carnet</th><th>Papier (si diff.)</th><th>Comp.</th><th></th></tr></thead><tbody id='sbLignes'></tbody></table></div>" +
                  "<button class='bouton second' id='sbAjout' style='width:auto;display:inline-block;padding:8px 16px'>➕ Ligne</button> <button class='bouton second' id='sbAbrG' style='width:auto;display:inline-block;padding:8px 16px' title='Préfixe = 1re lettre du groupe (P-Just, S-Just…) ; Standard : sans préfixe'>🔤 Abréviations par groupe</button></div>"
               : "<label>Format fini commun (mm, L×H)</label><input id='sbFmt' placeholder='100x150' value='" + esc(src.commun) + "'>" +
                 "<label>Papier commun</label><select id='sbPap'>" + opt(src.papCommun) + "</select>" +
@@ -1091,9 +1091,10 @@
         var tr = document.createElement("tr"); tr.className = "sbL";
         tr.innerHTML = "<td><input class='nm' value='" + esc(nom) + "'></td><td><input class='q' inputmode='decimal' value='" + esc(l.qte) + "'></td>" +
           "<td><input class='gr' list='sbGrL' placeholder='Standard' style='min-width:90px' value='" + esc(l.grp) + "'></td>" + caseBAT(l.abr, true) +
+          "<td><input class='sf' inputmode='numeric' placeholder='0' value='" + esc(l.sf) + "'></td>" +
           "<td><input class='dp' inputmode='numeric' value='" + esc(l.depart) + "'></td><td><input class='ab' value='" + esc(l.abr) + "'></td>" +
           "<td><input class='fm' placeholder='LxH' value='" + esc(l.fmt) + "'></td><td><input class='fc' inputmode='numeric' placeholder='1' value='" + esc(l.fc) + "'></td>" +
-          "<td><input class='sf' inputmode='numeric' placeholder='0' value='" + esc(l.sf) + "'></td><td><select class='pp'>" + opt(l.pap) + "</select></td>" +
+          "<td><select class='pp'>" + opt(l.pap) + "</select></td>" +
           "<td style='text-align:center'><input type='checkbox' class='cp' title='Composant (non facturé)'" + (comp ? " checked" : "") + "></td>" +
           "<td><button class='lien' style='color:#ff8a80;font-size:18px' title='Supprimer'>✖</button>" + (l.etat ? "<div class='info' style='font-size:11px'>" + esc(l.etat) + "</div>" : "") + "</td>";
         tr.querySelector(".lien").onclick = function () { tr.remove(); total(); };
@@ -1161,10 +1162,18 @@
       var A = b.bat || [], att = batEnAttente(b.libelle), nb = A.filter(function (a) { return a.bat; }).length;
       C.innerHTML = "<div class='ligne' style='align-items:center'><div class='info' style='flex:2'>✅ <b>BAT validé</b> : " + nb + " / " + A.length + " article(s)" +
         (A.length ? "" : " — envoyez d'abord la saisie dans Statut Prod") + (att ? " · ⏳ modification en attente d'envoi" : "") + "</div>" +
-        "<button class='bouton second' id='sbBatTout' style='margin-top:0;width:auto;padding:8px 16px'>☑️ Sélectionner tout (BAT)</button>" +
+        "<button class='bouton second' id='sbBatTout' style='margin-top:0;width:auto;padding:8px 16px'></button>" +
         "<button class='bouton' id='sbBatOk' style='margin-top:0;width:auto;padding:8px 16px'>💾 Enregistrer les BAT</button></div>" +
         "<div id='sbBatMsg' class='info' style='white-space:pre-line'></div>";
-      $("sbBatTout").onclick = function () { Array.prototype.forEach.call(document.querySelectorAll(".sbL .bt"), function (x) { if (!x.disabled) x.checked = true; }); $("sbBatMsg").textContent = "Tout est sélectionné : décochez les articles sans BAT, puis 💾 Enregistrer les BAT."; };
+      // ☑️ Sélectionner / ☐ Désélectionner tout : bascule selon l'état des cases (le libellé suit).
+      function cases() { return Array.prototype.filter.call(document.querySelectorAll(".sbL .bt"), function (x) { return !x.disabled; }); }
+      function libTout() { var c = cases(), tous = c.length && c.every(function (x) { return x.checked; }); $("sbBatTout").textContent = tous ? "☐ Désélectionner tout (BAT)" : "☑️ Sélectionner tout (BAT)"; return tous; }
+      libTout();
+      if ($("sbLignes")) $("sbLignes").addEventListener("change", function (e) { if (e.target.classList.contains("bt") && $("sbBatTout")) libTout(); });
+      $("sbBatTout").onclick = function () {
+        var tous = libTout(); cases().forEach(function (x) { x.checked = !tous; }); libTout();
+        $("sbBatMsg").textContent = tous ? "Tout est désélectionné : cochez les articles qui ont leur BAT, puis 💾 Enregistrer les BAT." : "Tout est sélectionné : décochez les articles sans BAT, puis 💾 Enregistrer les BAT.";
+      };
       $("sbBatOk").onclick = function () {
         var m = {}, n = 0;
         Array.prototype.forEach.call(document.querySelectorAll(".sbL"), function (c) {
