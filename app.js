@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-16 RG";
+  var VERSION_APP = "2026-12-17 RH";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2899,7 +2899,7 @@
         "<div class='info' style='margin:0'>" + (n1.source === "saisi" ? "bilan saisi par " + esc(n1.par || "") + (n1.resultat !== null && n1.resultat !== undefined ? " · résultat avant impôts " + g(n1.resultat) + " · effort comptable " + g(n1.effort) : " · résultat non saisi (effort comptable inconnu)")
           : "objectif : " + P.obj + " % × CA HT " + g(n1.ca) + " × " + P.is + " % — à remplacer par le bilan (avant le 30/04/" + Y + ")") + "</div>" +
         (D.peut ? "<button class='bouton second' data-iss='" + k + "' style='width:auto;margin:4px 0 0'>✏️ Saisir le bilan " + (Y - 1) + "</button>" : "") + "</div></div>";
-      h += "<div class='carte pleine'><h3>" + esc(o.societe) + " · IS " + c.annee + " (balance)</h3><table class='tab' style='width:100%'>" +
+      h += "<div class='carte pleine'><h3>" + esc(o.societe) + " · exercice " + c.annee + " (balance" + (c.annee < Y ? ", en cours" : "") + ")</h3><table class='tab' style='width:100%'>" +
         "<tr><td>CA HT encaissé à date</td><td style='text-align:right'>" + g(c.ca) + "</td></tr>" +
         "<tr><td>− Charges justifiées à date</td><td style='text-align:right'>" + g(c.charges) + "</td></tr>" +
         "<tr><td>− Forfait démarchage (" + P.forfait + " %)</td><td style='text-align:right'>" + g(c.forfait) + "</td></tr>" +
@@ -2910,8 +2910,9 @@
         "<tr><td colspan='2' class='info' style='padding-top:8px'><b>Prévision</b> (carnet de commandes : factures émises non encaissées)</td></tr>" +
         "<tr><td>+ Factures à encaisser HT</td><td style='text-align:right'>" + g(c.carnet) + "</td></tr>" +
         "<tr><td><b>IS prévisionnel " + c.annee + "</b></td><td style='text-align:right'><b>" + g(c.isPrev) + "</b></td></tr>" +
+        (c.avances === null ? "<tr><td colspan='2' class='info'>Avances " + c.annee + " (IMF + acomptes) payées hors DuoCore : le solde IS " + c.annee + " (30/04/" + (c.annee + 1) + ") = IS du bilan − ces avances, suivi par son prélèvement.</td></tr></table></div>" :
         "<tr><td>− Avances " + c.annee + " (IMF + 2 acomptes)<div class='info' style='margin:0'>dont payé : " + g(c.payeAvances) + "</div></td><td style='text-align:right'>" + g(c.avances) + "</td></tr>" +
-        "<tr><td><b>= Solde prévisionnel</b><div class='info' style='margin:0'>au 30/04/" + (c.annee + 1) + (c.soldePrev < 0 ? " · négatif = crédit (imputation : comptable)" : "") + "</div></td><td style='text-align:right;color:" + (c.soldePrev < 0 ? "#1565c0" : "inherit") + "'><b>" + g(c.soldePrev) + " GNF</b></td></tr></table></div>";
+        "<tr><td><b>= Solde prévisionnel</b><div class='info' style='margin:0'>au 30/04/" + (c.annee + 1) + (c.soldePrev < 0 ? " · négatif = crédit (imputation : comptable)" : "") + "</div></td><td style='text-align:right;color:" + (c.soldePrev < 0 ? "#1565c0" : "inherit") + "'><b>" + g(c.soldePrev) + " GNF</b></td></tr></table></div>");
     });
     $("vueListe").innerHTML = h; montrer("vueListe"); brancher();
     var envoyer = function (don, b) { if (b) b.disabled = true;
