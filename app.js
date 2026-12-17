@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RQ";
+  var VERSION_APP = "2026-12-17 RR";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -5850,7 +5850,7 @@
         "<div class='ligne' style='flex-wrap:wrap'>" +
         (droitStockVal() || fsS ? "<button class='bouton' id='mgM2S'>📦 Sortie Stock M2S" + (nS ? " (" + nS + ")" : "") + "</button>" : "") +
         "<button class='bouton second' id='mgSort'>📤 Sortie (autre magasin)</button>" +
-        (dir ? "<button class='bouton second' id='mgTr'>🔁 Transfert</button><button class='bouton second' id='mgNv'>➕ Nouveau magasin</button>" : "") + "</div>" +
+        (dir ? "<button class='bouton second' id='mgInv'>📋 Inventaire</button><button class='bouton second' id='mgTr'>🔁 Transfert</button><button class='bouton second' id='mgNv'>➕ Nouveau magasin</button>" : "") + "</div>" +
         "<div class='info'>" + (K ? L.length + " magasin(s) · données du " + dateCourte(K.recu || K.genere) : "") + (msg ? " · " + esc(msg) : "") + "</div></div>";
       if (MAG.vue) h += formulaireMag(MAG.vue, K);
       h += L.map(function (m, i) {
@@ -5866,6 +5866,7 @@
       if ($("mgM2S")) $("mgM2S").onclick = function () { if (droitStockVal()) afficherStockVal(); else ouvrirFormulaire("stock"); };
       $("mgSort").onclick = function () { MAG.vue = MAG.vue === "sortie" ? "" : "sortie"; dessiner(""); };
       if ($("mgTr")) $("mgTr").onclick = function () { MAG.vue = MAG.vue === "transfert" ? "" : "transfert"; dessiner(""); };
+      if ($("mgInv")) $("mgInv").onclick = function () { MAG.vue = MAG.vue === "inventaire" ? "" : "inventaire"; dessiner(""); };
       if ($("mgNv")) $("mgNv").onclick = function () { MAG.vue = MAG.vue === "creer" ? "" : "creer"; dessiner(""); };
       Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-o]"), function (el) { el.onclick = function () { var m = L[+el.getAttribute("data-o")]; MAG.ouv[m.nom] = !MAG.ouv[m.nom]; dessiner(""); }; });
       if (MAG.vue) lierFormMag(MAG.vue, K, dessiner);
@@ -5886,6 +5887,13 @@
       "<div class='ligne'><div><label>Société</label><select id='mfSoc'>" + optsM(["AB", "M2S", "CASAFINO"], "AB") + "</select></div><div style='flex:2'><label>Projet (facultatif)</label><input id='mfPr' placeholder='ex. Dépôt Nongo'></div></div>" +
       "<label>Nom du magasin <small>(facultatif : « Société · Projet »)</small></label><input id='mfNom'>" +
       "<button class='bouton' id='mfOk'>✅ Créer le magasin</button><div id='mfMsg' class='info'></div></div>";
+    if (vue === "inventaire") return "<div class='carte'><h3>📋 Inventaire (comptage physique)</h3>" +
+      "<div class='info'>Saisissez la quantité <b>comptée</b> (le total réel, pas l'écart). Le stock est ajusté (+/-) au CUMP du magasin. Avant : vérifiez qu'il ne manque pas un achat ou qu'une sortie n'a pas été mise sur un autre article.</div>" +
+      "<div class='ligne'><div><label>Magasin</label><select id='mfMag'>" + optsM(noms, (K && K.defaut) || noms[0]) + "</select></div></div>" +
+      "<label>Article</label><input id='mfArtR' placeholder='🔎 filtrer les articles…'><select id='mfArt'></select><div id='mfDisp' class='info'></div><div id='apStk'></div>" +
+      "<div class='ligne'><div><label>Quantité comptée</label><input id='mfQ' inputmode='decimal'></div></div><div id='mfEc' class='info' style='font-weight:600'></div>" +
+      "<label>Commentaire (obligatoire)</label><input id='mfMot' placeholder='ex. comptage physique du " + new Date().toLocaleDateString("fr-FR") + "'>" +
+      "<button class='bouton' id='mfOk'>📋 Enregistrer l'inventaire</button><div id='mfMsg' class='info'></div></div>";
     var sortie = vue === "sortie", srcL = sortie ? noms.filter(function (n) { return n !== (K && K.defaut); }) : noms;
     return "<div class='carte'><h3>" + (sortie ? "📤 Sortie d'un magasin" : "🔁 Transfert entre magasins") + "</h3>" +
       (sortie ? "<div class='info'>Pour le magasin de la production, utilisez « 📦 Sortie Stock M2S ».</div>" : "") +
@@ -5906,6 +5914,37 @@
     }
     if (vue === "creer") { $("mfOk").onclick = function () { envoyer({ op: "creer", societe: v("mfSoc"), projet: v("mfPr"), nom: v("mfNom") }); }; return; }
     var L = K ? K.magasins : [];
+    if (vue === "inventaire") {
+      var qf = function (x) { return (+x || 0).toLocaleString("fr-FR", { maximumFractionDigits: 3 }); };
+      var TOUS = (K && K.articles || []).map(function (a) { return a.nom; }).sort(function (a, b) { return a.localeCompare(b); });
+      var info = function () { var m = L.filter(function (x) { return x.nom === v("mfMag"); })[0]; return m ? m.articles.filter(function (x) { return x.nom === v("mfArt"); })[0] || { qte: 0, cmp: 0 } : { qte: 0, cmp: 0 }; };
+      var ecart = function () {
+        var a = info(), t = v("mfQ").replace(/\s/g, "").replace(",", "."), q = parseFloat(t);
+        if (!v("mfArt") || t === "" || isNaN(q)) { $("mfEc").textContent = ""; return; }
+        var e = q - a.qte; $("mfEc").innerHTML = "Écart : <span style='color:" + (e < 0 ? "#e53935" : "#2e7d32") + "'>" + (e >= 0 ? "+" : "") + qf(e) + "</span> · ≈ " + gnf(Math.round(e * a.cmp)) + " GNF";
+      };
+      var majI = function () {
+        var f = v("mfArtR").toLowerCase(), cur = $("mfArt").value, A = TOUS.filter(function (n) { return !f || n.toLowerCase().indexOf(f) >= 0; });
+        $("mfArt").innerHTML = optsM(A, cur, "— choisir (" + A.length + ") —");
+        var a = info();
+        $("mfDisp").textContent = v("mfArt") ? "Stock calculé dans " + v("mfMag") + " : " + qf(a.qte) + " · CUMP " + gnf(a.cmp) + " GNF" : "";
+        apercuServeur("apStk", v("mfArt") ? "s:" + v("mfMag") + "|" + v("mfArt") : "", { quoi: "stock", article: v("mfArt"), magasin: v("mfMag") }, "5 derniers mouvements · " + v("mfArt"), function (r) {
+          return apercuLignes((r.lignes || []).map(function (l) { return { date: l.date, lib: l.type + (l.projet ? " · " + l.projet : "") + (l.lot ? " · lot " + l.lot : "") + (l.par ? " · " + l.par : "") + " · stock après " + gnf(l.stock), montant: l.type === "Sortie" ? -l.qte : l.qte }; }), "");
+        });
+        ecart();
+      };
+      $("mfMag").onchange = majI; $("mfArt").onchange = majI; $("mfArtR").oninput = majI; $("mfQ").oninput = ecart; majI();
+      $("mfOk").onclick = function () {
+        var t = v("mfQ").replace(/\s/g, "").replace(",", "."), q = parseFloat(t), a = info();
+        if (!v("mfMag") || !v("mfArt")) { $("mfMsg").textContent = "⛔ Choisissez le magasin et l'article."; return; }
+        if (t === "" || isNaN(q) || q < 0) { $("mfMsg").textContent = "⛔ Quantité comptée (0 ou plus)."; return; }
+        if (!v("mfMot")) { $("mfMsg").textContent = "⛔ Commentaire obligatoire."; return; }
+        var e = q - a.qte;
+        if (!confirm("Inventaire « " + v("mfArt") + " » (" + v("mfMag") + ") :\nstock calculé " + qf(a.qte) + " → compté " + qf(q) + "\nÉcart " + (e >= 0 ? "+" : "") + qf(e) + " (≈ " + gnf(Math.round(e * a.cmp)) + " GNF).\n\nEnregistrer ?")) return;
+        envoyer({ op: "inventaire", magasin: v("mfMag"), article: v("mfArt"), quantite: q, motif: v("mfMot") }, function () { rafraichirStockVal().catch(function () {}); });
+      };
+      return;
+    }
     function maj() {
       var m = L.filter(function (x) { return x.nom === v("mfMag"); })[0], A = m ? m.articles : [], cur = $("mfArt").value;
       $("mfArt").innerHTML = optsM(A.map(function (a) { return a.nom; }), cur, A.length ? "— choisir —" : "— aucun article en stock —");
