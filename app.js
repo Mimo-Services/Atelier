@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RP";
+  var VERSION_APP = "2026-12-17 RQ";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1075,6 +1075,7 @@
       "<div class='info' style='margin:6px 0'>🧩 <b>Groupe d'étapes</b> : donnez le même nom aux articles qui suivent le même parcours (ex. « Principales », « Suites »). Chaque groupe a ses propres feuilles mères, donc ses propres étapes et ses lots ; vide = Standard.</div>" +
       "<div class='carte' id='sbTotal'></div><div class='carte' id='sbConf' style='display:none'></div>" +
       "<button class='bouton second' id='sbEnr'>💾 Enregistrer</button><button class='bouton' id='sbEnv'>✅ Enregistrer et envoyer dans Statut Prod</button>" +
+      "<div id='sbRz' style='margin-top:10px'></div>" +
       "<div id='sbMsg' class='info' style='margin-top:8px;white-space:pre-line'></div>";
     if (o.cible) o.cible.innerHTML = h; else { $("vueListe").innerHTML = h; montrer("vueListe"); }
     // Case BAT d'une ligne : état de Statut Prod (colonne D) pour cette abréviation ; grisée si l'article n'y est pas encore.
@@ -1233,6 +1234,37 @@
         if (r.ok && !r.enAttente) { msg.textContent += "\n⏳ Mise à jour de ce BDC…"; rafraichirPlanif(b.id).then(function () { if ($("sbMsg")) $("sbMsg").textContent = msg.textContent.replace("\n⏳ Mise à jour de ce BDC…", "\n✅ BDC à jour."); }, function () {}); }
       });
     }
+    // ♻️ Réinitialiser ce BDC : retire scénarios, impositions et publications ; garde lignes, BAT et feuilles mères.
+    (function dessinerReset() {
+      var C = $("sbRz"); if (!C) return;
+      var dg = !!(S.planif && S.planif.dg), dm = b.resetDem, att = S.file.filter(function (x) { return x.type === "planif" && /^bdcReset/.test(x.op) && x.donnees.id === b.id; })[0];
+      C.innerHTML = (dm ? "<div class='carte att'>♻️ Réinitialisation demandée par <b>" + esc(dm.par) + "</b> le " + dateCourte(dm.q) + " : « " + esc(dm.motif) + " »" +
+          (dg ? "<div class='ligne' style='margin-top:6px'><button class='bouton' id='sbRzOk' style='margin-top:0'>✅ Accepter et réinitialiser</button><button class='bouton second' id='sbRzKo' style='margin-top:0'>↩️ Refuser</button></div>" : " — en attente du DG.") + "</div>" : "") +
+        (att ? "<div class='carte att'>⏳ " + esc(att.titre) + " — attend l'envoi.</div>" : "") +
+        (!dm || dg ? "<div style='text-align:right'><button class='bouton second' id='sbRzGo' style='width:auto;display:inline-block;padding:8px 16px;color:#e53935;border-color:#e53935'>♻️ " + (dg ? "Réinitialiser ce BDC" : "Demander la réinitialisation") + "</button></div>" : "") +
+        "<div id='sbRzMsg' class='info' style='white-space:pre-line'></div>";
+      function go(op, motif) {
+        var it = { type: "planif", op: op, jeton: nouveauJeton(), horodatage: Date.now(), agent: S.agent.nom, code: S.agent.code,
+                   donnees: { id: b.id, bdc: b.libelle, motif: motif || "" },
+                   titre: op === "bdcResetRefus" ? "Réinitialisation refusée" : op === "bdcResetDemande" ? "Demande de réinitialisation" : "Réinitialisation BDC", resume: b.libelle + (motif ? " · " + motif : ""), essais: 0 };
+        $("sbRzMsg").textContent = "⏳ Envoi… (jusqu'à 1 minute)";
+        soumettre(it).then(function (r) {
+          var t = (r.enAttente ? "📥 " : r.ok ? "✅ " : "⛔ ") + (r.titre || "") + "\n" + (r.message || "");
+          if (r.ok && !r.enAttente) { if (op === "bdcReset" || op === "bdcResetRefus") b.resetDem = null; if (op === "bdcReset") delete S.planifLocal[b.id];
+            rafraichirPlanif(b.id).then(function () { if ($("sbRzMsg")) $("sbRzMsg").textContent = t; }, function () {}); }
+          if ($("sbRzMsg")) $("sbRzMsg").textContent = t;
+        });
+      }
+      var msgC = "♻️ Réinitialiser « " + b.libelle + " » ?\n\nEffacés : scénarios retenus, impositions et publications, lots (Matrice_Lots), numérotation planifiée, fiches d'atelier (corbeille).\nGardés : lignes, BAT, feuilles mères.\n\nRefusé si la production a été scannée ou si du papier est sorti du stock.";
+      if ($("sbRzGo")) $("sbRzGo").onclick = function () {
+        if (dg) { if (confirm(msgC)) go("bdcReset", dm ? "" : ""); return; }
+        var m = prompt(msgC.replace("♻️ Réinitialiser", "♻️ Demander au DG de réinitialiser") + "\n\nMotif (obligatoire) :", "");
+        if (m === null) return; if (!m.trim()) { alert("Motif obligatoire."); return; }
+        go("bdcResetDemande", m.trim());
+      };
+      if ($("sbRzOk")) $("sbRzOk").onclick = function () { if (confirm(msgC)) go("bdcReset"); };
+      if ($("sbRzKo")) $("sbRzKo").onclick = function () { var m = prompt("Motif du refus (facultatif) :", ""); if (m === null) return; go("bdcResetRefus", m.trim()); };
+    })();
     $("sbEnr").onclick = function () { envoyer(false); };
     $("sbEnv").onclick = function () { envoyer(true); };
   }
@@ -1355,7 +1387,7 @@
       $("plListePC").innerHTML = P.bdcs.filter(function (b) { return !q || (b.libelle + " " + b.client + " " + b.statut).toLowerCase().indexOf(q) !== -1; }).map(function (b) {
         var att = enAttentePlanif(b.id), T = b.tirages || [], nPub = T.filter(function (t) { return /publi/i.test(t.statut || ""); }).length;
         return "<div class='plItem" + (PL.id === b.id ? " sel" : "") + "' data-bdc='" + esc(b.id) + "'><b>" + esc(b.libelle) + "</b><div class='info'>" + esc(b.client || "—") + " · " + esc(b.statut || "—") +
-          "<br>" + b.lignes.length + " ligne(s) · " + (b.feuillesMeres || []).length + " f. mère(s)" + (T.length ? " · " + nPub + "/" + T.length + " publiée(s)" : "") + (att ? " · ⏳" : "") + "</div></div>";
+          "<br>" + b.lignes.length + " ligne(s) · " + (b.feuillesMeres || []).length + " f. mère(s)" + (T.length ? " · " + nPub + "/" + T.length + " publiée(s)" : "") + (att ? " · ⏳" : "") + (b.resetDem ? " · <b style='color:#e53935'>♻️ réinit. demandée</b>" : "") + "</div></div>";
       }).join("") || "<p class='info'>Aucun BDC.</p>";
       Array.prototype.forEach.call($("plListePC").querySelectorAll("[data-bdc]"), function (el) { el.onclick = function () { ouvrirBDCPC(el.getAttribute("data-bdc"), PL.onglet === "fiches" ? "fiches" : "lignes"); }; });
     }
@@ -5972,6 +6004,7 @@
     if (d.vue === "commercial" && droitCom()) { afficherCom(d.id); return true; }
     if (d.vue === "missions" && droitMis()) { afficherMis(d.id); return true; }
     if (d.vue === "stockval" && droitStockVal()) { afficherStockVal(d.id); return true; }
+    if (d.vue === "planif" && droitPlanif()) { afficherPlanif(); return true; }
     if (d.vue === "magasins") { afficherMagasins(""); return true; }
     if (d.vue === "controles" && droitCtrl()) { CTL.onglet = "corriger"; ouvrirTuile("controles"); return true; }
     if (d.vue === "audit") { if (d.sous === "anomalies" && droitCtrl()) { CTL.onglet = "corriger"; ouvrirTuile("controles"); } else afficherAudit(d.sous === "anomalies" ? "anomalies" : "hebdo"); return true; }
