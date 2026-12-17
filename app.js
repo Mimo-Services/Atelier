@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RK";
+  var VERSION_APP = "2026-12-17 RM";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -987,13 +987,20 @@
   /* ---------- Planification (BDC) : hors ligne, envoyée à la synchronisation ---------- */
   var rafPl = null;
   function droitPlanif() { return !!(S.agent && S.formulaires && S.formulaires.droits && S.formulaires.droits.planif); }
-  function rafraichirPlanif() {
+  // bdcId : rechargement ciblé d'un seul BDC (après un enregistrement) — le serveur ne recalcule que celui-là.
+  function rafraichirPlanif(bdcId) {
     if (!S.url || !droitPlanif()) return Promise.resolve();
-    if (rafPl) return rafPl;
-    rafPl = requete(S.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",
-      body: JSON.stringify({ api: "planif", agent: S.agent.nom, code: S.agent.code }) }, DELAI_DONNEES).then(function (r) {
+    if (bdcId && !S.planif) bdcId = null;
+    if (rafPl && !bdcId) return rafPl;
+    var pr = requete(S.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",
+      body: JSON.stringify({ api: "planif", agent: S.agent.nom, code: S.agent.code, bdc: bdcId || "" }) }, DELAI_DONNEES).then(function (r) {
       if (!r.ok) throw new Error(r.message || "accès refusé");
-      r.recu = Date.now(); S.planif = r;
+      if (r.partiel && S.planif) {   // on remplace seulement ce BDC dans les données déjà présentes
+        var nv = r.bdcs[0], P0 = S.planif;
+        P0.bdcs = P0.bdcs.filter(function (y) { return String(y.id).toUpperCase() !== String(bdcId).toUpperCase(); });
+        if (nv) P0.bdcs.push(nv);
+        r = P0; r.recu = Date.now();
+      } else { r.recu = Date.now(); S.planif = r; }
       // Feuilles mères encore en file d'attente : gardées telles que saisies sur cet appareil.
       S.file.forEach(function (it) {
         if (it.type !== "planif" || (it.op !== "feuilleMere" && it.op !== "supprimerFM")) return;
@@ -1007,7 +1014,9 @@
         if (!S.file.some(function (x) { return x.type === "planif" && x.donnees.id === id; })) delete S.planifLocal[id];
       });
       return Promise.all([ecrire("planif", r), ecrire("planifLocal", S.planifLocal)]);
-    }).then(function () { rafPl = null; }, function (e) { rafPl = null; throw e; });
+    });
+    if (bdcId) return pr.then(function () { if (PL.id) try { ouvrirBDCPC(PL.id, PL.onglet); } catch (e) {} });
+    rafPl = pr.then(function () { rafPl = null; }, function (e) { rafPl = null; throw e; });
     return rafPl;
   }
   function bdcPlanif(id) { return ((S.planif && S.planif.bdcs) || []).filter(function (b) { return b.id === id; })[0] || null; }
@@ -1165,7 +1174,7 @@
       soumettre(it).then(function (r) {
         $("sbEnr").disabled = $("sbEnv").disabled = false;
         msg.textContent = (r.enAttente ? "📥 " : r.ok ? "✅ " : "⛔ ") + (r.titre || "") + "\n" + (r.message || "");
-        if (r.ok && !r.enAttente) rafraichirPlanif().catch(function () {});
+        if (r.ok && !r.enAttente) { msg.textContent += "\n⏳ Mise à jour de ce BDC…"; rafraichirPlanif(b.id).then(function () { if ($("sbMsg")) $("sbMsg").textContent = msg.textContent.replace("\n⏳ Mise à jour de ce BDC…", "\n✅ BDC à jour."); }, function () {}); }
       });
     }
     $("sbEnr").onclick = function () { envoyer(false); };
@@ -4060,13 +4069,25 @@
       "<div class='info'>" + esc(b.client) + " · " + esc(b.projet) + " · <b>" + esc(b.statut || "—") + "</b>" + (lots.length ? " · 🏭 " + lots.length + " lot(s) en atelier" : "") + "</div>" +
       (b.avance ? "<div class='info' style='color:#ffb74d;margin:2px 0'>🏭 Avance de production sur le prochain BDC : non comptée dans le commandé du contrat.</div>" : "") +
       (dirB ? "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin:4px 0'>" + (b.avance ? "<button class='bouton' data-bdcok='" + esc(b.id) + "' style='width:auto;margin:0;padding:4px 10px'>✅ Confirmer le BDC (montant réel)</button><button class='bouton second' data-bdcav='" + esc(b.id) + "' data-v='0' style='width:auto;margin:0;padding:4px 10px'>Annuler l'avance</button>"
-        : "<button class='bouton second' data-bdcav='" + esc(b.id) + "' data-v='1' style='width:auto;margin:0;padding:4px 10px'>🏭 Avance de production</button>") + "</div>" : "") +
+        : "<button class='bouton second' data-bdcav='" + esc(b.id) + "' data-v='1' style='width:auto;margin:0;padding:4px 10px'>🏭 Avance de production</button>") +
+        (b.annulDemande ? "" : "<button class='bouton second' data-bdcx='" + esc(b.id) + "' style='width:auto;margin:0;padding:4px 10px;color:#c62828'>🗑️ Annuler le BDC</button>") + "</div>" : "") +
+      (b.annulDemande ? "<div class='carte' style='margin:4px 0;border-color:#c62828'><b style='color:#c62828'>🗑️ Annulation demandée</b> par " + esc(b.annulDemande.par) + " : " + esc(b.annulDemande.motif) +
+        (S.com && S.com.role === "DG" ? "<div class='ligne' style='gap:6px;margin-top:4px'><button class='bouton' data-bdcxok='" + esc(b.id) + "' style='width:auto;margin:0;padding:4px 10px;background:#c62828'>✅ Accepter l'annulation</button><button class='bouton second' data-bdcxko='" + esc(b.id) + "' style='width:auto;margin:0;padding:4px 10px'>Refuser</button></div>" : "<div class='info' style='margin:0'>En attente de la décision du DG.</div>") + "</div>" : "") +
       (L.length ? "<details><summary class='info'>" + L.length + " article(s) · livré " + gnf(tl) + " / " + gnf(tq) + " · facturé " + gnf(tf) + " (DuoCore)</summary><table>" +
         "<tr><td><b>Article</b></td><td class='v'><b>Cmd</b></td><td class='v'><b>Livré</b></td><td class='v'><b>Fact.</b></td></tr>" +
         L.map(function (l) { return "<tr><td>" + esc(l.abr || l.designation) + "</td><td class='v'>" + gnf(l.qte) + "</td><td class='v'>" + gnf(l.livre || 0) + "</td><td class='v'>" + gnf(l.facture || 0) + "</td></tr>"; }).join("") + "</table></details>" : "<div class='info'>Articles : à saisir dans 🗂️ Planification.</div>") +
       (lots.length ? "<details><summary class='info'>Avancement des lots</summary>" + lots.slice(0, 40).map(function (l) { return "<div class='info'>" + esc(l.cle) + " · " + esc(l.designation) + (l.resume ? " — " + esc(String(l.resume).replace(/<[^>]+>/g, " ").slice(0, 90)) : "") + "</div>"; }).join("") + "</details>" : "") + "</div>";
   }
   function lierBdcCom(retour) {
+    var AVX = "\n\nLe BDC disparaît partout : Base, contrat, Planification (lignes, feuilles mères, impositions), Statut Prod, lots non scannés, fiches atelier (corbeille). Son numéro redevient libre.\nRefusé s'il a un BL, une facture, une sortie de stock ou un scan.";
+    Array.prototype.forEach.call(document.querySelectorAll("[data-bdcx]"), function (b) { b.onclick = function () { var id = b.getAttribute("data-bdcx"), dg = S.com && S.com.role === "DG";
+      var m = prompt((dg ? "Annuler le BDC " : "Demander au DG l'annulation du BDC ") + id + " ?" + AVX + "\n\nMotif :", ""); if (m === null) return; if (!m.trim()) { alert("⛔ Motif obligatoire."); return; }
+      if (dg && !confirm("Annulation DÉFINITIVE de " + id + " ?")) return;
+      envoyerCom(dg ? "bdcAnnuler" : "bdcAnnulDemande", { bdc: id, motif: m.trim() }, "BDC " + id, retour); }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-bdcxok]"), function (b) { b.onclick = function () { var id = b.getAttribute("data-bdcxok");
+      if (!confirm("Accepter l'annulation DÉFINITIVE de " + id + " ?" + AVX)) return; envoyerCom("bdcAnnuler", { bdc: id }, "BDC " + id, retour); }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-bdcxko]"), function (b) { b.onclick = function () { var id = b.getAttribute("data-bdcxko");
+      var m = prompt("Refuser l'annulation de " + id + " — motif (facultatif) :", ""); if (m === null) return; envoyerCom("bdcAnnulRefus", { bdc: id, motif: m }, "BDC " + id, retour); }; });
     Array.prototype.forEach.call(document.querySelectorAll("[data-bdcav]"), function (b) { b.onclick = function () { var id = b.getAttribute("data-bdcav"), v = b.getAttribute("data-v") === "1";
       if (!confirm(v ? id + " : avance de production sur le prochain BDC ?\nIl reste en Planification et en atelier, mais ne compte plus dans le commandé du contrat ni dans le contrôle « Montant BDC »." : id + " : le compter de nouveau dans le contrat ?")) return;
       envoyerCom("bdcAvance", { bdc: id, avance: v }, "BDC " + id, retour); }; });
