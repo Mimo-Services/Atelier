@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RH";
+  var VERSION_APP = "2026-12-17 RI";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2885,7 +2885,7 @@
     }
     var Y = D.annee, P = D.params, COUL = { "Payé": "#2e7d32", "Rien à payer": "#2e7d32", "Crédit": "#1565c0", "À payer": "#e65100", "Partiel": "#e65100", "En retard": "#c62828", "À suivre": "#888" };
     var h = barre + "<div class='carte pleine'><h3>🏛️ IS · cycle " + Y + "</h3><div class='info'>IMF " + Y + " = max(" + P.imf + " % du CA HT encaissé " + (Y - 1) + " ; " + g(P.min) + " GNF) au plus tard le 10/01/" + Y + " · acomptes = IS " + (Y - 1) + " ÷ 3 les 10/06 et 10/09 · " +
-      "solde IS " + Y + " = IS " + Y + " − (IMF + acomptes) le 30/04/" + (Y + 1) + " · IS = résultat avant impôts × " + P.is + " % ; objectif résultat = " + P.obj + " % du CA HT (forfait démarchage " + P.forfait + " % en plus).</div>" +
+      "solde IS " + Y + " = IS " + Y + " − (IMF + acomptes) le 30/04/" + (Y + 1) + " · IS = résultat × " + P.is + " %. Résultat transmis au comptable = " + P.transmis + " % du CA HT, qu'il optimise jusqu'à la cible de " + P.cible + " % (IS sur la cible) ; forfait démarchage " + P.forfait + " % en plus des charges.</div>" +
       "<div class='info'>Un paiement est reconnu s'il est saisi dans Finances en « Impôts et taxes » avec l'impôt IMF, 1er acompte, 2e acompte ou solde (année de paiement).</div>" +
       "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:6px'><select id='isAn' style='width:auto;flex:0 0 auto;margin:0'>" + [Y - 1, Y, Y + 1].map(function (a) { return "<option" + (a === Y ? " selected" : "") + ">" + a + "</option>"; }).join("") + "</select>" +
       (D.dg ? "<button class='bouton second' id='isPar' style='width:auto;flex:0 0 auto;margin:0'>⚙️ Taux</button>" : "") + "</div></div>";
@@ -2897,16 +2897,18 @@
           (e.paiements.length ? "<div class='info' style='margin:0'>🏦 " + e.paiements.map(function (p) { return g(p.montant) + " le " + fr(p.jour) + " (" + esc(p.no) + ")"; }).join(" · ") + "</div>" : "") + "</div>"; }).join("") +
         "<div style='border-top:2px solid var(--bord);margin-top:6px;padding-top:6px'><b>IS " + (Y - 1) + " (base des acomptes)</b> : " + g(n1.montant) + " GNF" +
         "<div class='info' style='margin:0'>" + (n1.source === "saisi" ? "bilan saisi par " + esc(n1.par || "") + (n1.resultat !== null && n1.resultat !== undefined ? " · résultat avant impôts " + g(n1.resultat) + " · effort comptable " + g(n1.effort) : " · résultat non saisi (effort comptable inconnu)")
-          : "objectif : " + P.obj + " % × CA HT " + g(n1.ca) + " × " + P.is + " % — à remplacer par le bilan (avant le 30/04/" + Y + ")") + "</div>" +
+          : "cible : " + P.cible + " % × CA HT " + g(n1.ca) + " × " + P.is + " % — à remplacer par le bilan (avant le 30/04/" + Y + ")") + "</div>" +
         (D.peut ? "<button class='bouton second' data-iss='" + k + "' style='width:auto;margin:4px 0 0'>✏️ Saisir le bilan " + (Y - 1) + "</button>" : "") + "</div></div>";
       h += "<div class='carte pleine'><h3>" + esc(o.societe) + " · exercice " + c.annee + " (balance" + (c.annee < Y ? ", en cours" : "") + ")</h3><table class='tab' style='width:100%'>" +
         "<tr><td>CA HT encaissé à date</td><td style='text-align:right'>" + g(c.ca) + "</td></tr>" +
         "<tr><td>− Charges justifiées à date</td><td style='text-align:right'>" + g(c.charges) + "</td></tr>" +
         "<tr><td>− Forfait démarchage (" + P.forfait + " %)</td><td style='text-align:right'>" + g(c.forfait) + "</td></tr>" +
         "<tr><td><b>= Résultat réel</b><div class='info' style='margin:0'>" + (c.ca ? Math.round(c.taux * 1000) / 10 + " % du CA HT" : "—") + "</div></td><td style='text-align:right'><b>" + g(c.resultat) + "</b></td></tr>" +
-        "<tr><td>Objectif résultat (" + P.obj + " % du CA HT)</td><td style='text-align:right'>" + g(c.objectif) + "</td></tr>" +
-        "<tr><td><b>Effort comptable attendu</b><div class='info' style='margin:0'>résultat réel − objectif</div></td><td style='text-align:right;color:" + (c.effortAttendu > 0 ? "#e65100" : "inherit") + "'><b>" + g(c.effortAttendu) + "</b></td></tr>" +
-        "<tr><td>IS à date (objectif × " + P.is + " %)</td><td style='text-align:right'>" + g(c.is) + "</td></tr>" +
+        "<tr><td>Résultat à transmettre au comptable (" + P.transmis + " % du CA HT)</td><td style='text-align:right'>" + g(c.transmis) + "</td></tr>" +
+        "<tr><td><b>Charges à justifier avant transmission</b><div class='info' style='margin:0'>résultat réel − résultat transmis</div></td><td style='text-align:right;color:" + (c.aJustifier > 0 ? "#c62828" : "#2e7d32") + "'><b>" + (c.aJustifier > 0 ? g(c.aJustifier) : "0 ✅") + "</b></td></tr>" +
+        "<tr><td>Résultat cible (" + P.cible + " % du CA HT)</td><td style='text-align:right'>" + g(c.objectif) + "</td></tr>" +
+        "<tr><td><b>Effort comptable attendu</b><div class='info' style='margin:0'>résultat transmis − cible (optimisation du comptable)</div></td><td style='text-align:right;color:#e65100'><b>" + g(c.effortAttendu) + "</b></td></tr>" +
+        "<tr><td>IS à date (cible × " + P.is + " %)</td><td style='text-align:right'>" + g(c.is) + "</td></tr>" +
         "<tr><td colspan='2' class='info' style='padding-top:8px'><b>Prévision</b> (carnet de commandes : factures émises non encaissées)</td></tr>" +
         "<tr><td>+ Factures à encaisser HT</td><td style='text-align:right'>" + g(c.carnet) + "</td></tr>" +
         "<tr><td><b>IS prévisionnel " + c.annee + "</b></td><td style='text-align:right'><b>" + g(c.isPrev) + "</b></td></tr>" +
@@ -2924,8 +2926,8 @@
       envoyer({ societe: o.societe, annee: Y - 1, is: m, resultat: rs }, b); }; });
     if ($("isPar")) $("isPar").onclick = function () {
       var a = prompt("Taux IMF (% du CA HT N-1) :", P.imf); if (a === null) return; var b = prompt("Minimum IMF (GNF) :", P.min); if (b === null) return; var c = prompt("Taux IS (%) :", P.is); if (c === null) return;
-      var o2 = prompt("Objectif résultat avant impôts (% du CA HT) :", P.obj); if (o2 === null) return; var f2 = prompt("Forfait commission de démarchage (% du CA HT encaissé) :", P.forfait); if (f2 === null) return;
-      envoyer({ params: { imf: a, min: b, is: c, obj: o2, forfait: f2 } }, this); };
+      var t2 = prompt("Résultat transmis au comptable (% du CA HT) :", P.transmis); if (t2 === null) return; var o2 = prompt("Résultat cible après optimisation (% du CA HT, base de l'IS) :", P.cible); if (o2 === null) return; var f2 = prompt("Forfait commission de démarchage (% du CA HT encaissé) :", P.forfait); if (f2 === null) return;
+      envoyer({ params: { imf: a, min: b, is: c, transmis: t2, cible: o2, forfait: f2 } }, this); };
   }
 
   /* ---------- 💶 TVA : déclaration du mois M, payée par prélèvement eTax au plus tard le 10 de M+1 ---------- */
