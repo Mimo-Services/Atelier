@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RR";
+  var VERSION_APP = "2026-12-17 RU";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -7496,7 +7496,8 @@
       ctx.bdc = b.libelle; ctx.articles = sc.articles; ctx.exclus = sc.exclus; ctx.sansFormat = sc.sansFormat; ctx.machines = P.machines || []; ctx.papiers = PAPM;
       ctx.papierB5 = ""; ctx.lettresPrises = sc.lettresPrises || [];
       ctx.feuillesMeres = fms.map(function (x) { var d = x.donnees || {}, pp = PAPM.filter(function (p) { return p.nom === x.papier; })[0] || {};
-        return { nom: x.nom, papier: x.papier, machine: x.machine, fL: d.fL, fH: d.fH, comp: !!d.comp, types: x.types, W: pp.y || 0, H: pp.x || 0 }; });
+        var gx = (b.groupes || []).filter(function (g) { return d.cle && g.cle === d.cle; })[0];
+        return { nom: x.nom, papier: x.papier, machine: x.machine, fL: d.fL, fH: d.fH, comp: !!d.comp, grp: gx ? (gx.grp || "") : "", types: x.types, W: pp.y || 0, H: pp.x || 0 }; });
       SCEN_OUVERT = { id: b.id, ctx: ctx, sc: sc };
       FM_OUVERT = b.id;
       var att = scenEnAttente(b.libelle), local = fms.some(function (f) { return f.quand === "⏳ sur cet appareil"; });
