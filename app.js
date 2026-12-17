@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RU";
+  var VERSION_APP = "2026-12-17 RZ";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -1418,6 +1418,7 @@
       C.innerHTML = (scenEnAttente(b.libelle) ? "<div class='carte att'>⏳ " + esc(scenEnAttente(b.libelle).titre) + " — attend l'envoi.</div>" : "") +
         (htmlPublication(b) || "<div class='carte info'>Aucune imposition retenue : lancez les scénarios (onglet 🧩) puis « Retenir ».</div>");
       if ($("pubGo")) $("pubGo").onclick = function () { publierCoches(b); };
+      majBarresPub(); suivrePublication(b);
     } else afficherFiches(b, C, true);
     // Feuille mère / scénarios indisponibles : on revient sur les lignes.
     if (cadre && !F.srcdoc) { C.style.display = "block"; F.style.display = "none"; C.innerHTML = "<div class='carte info'>Onglet indisponible pour l'instant (voir le message). Complétez les étapes précédentes ou synchronisez (⟳).</div>"; }
@@ -7535,16 +7536,57 @@
 
   /* ---------- Publication des tirages (étape 4) : file d'attente, publiés par PRODUCTION ---------- */
   function pubEnAttente(lib, lettre) { return S.file.filter(function (x) { return x.type === "planif" && x.op === "publierTirage" && x.donnees.bdc === lib && x.donnees.lettre === lettre; })[0] || null; }
+  // ⏱️ Avancement de la publication : estimation (durée moyenne des dernières publications) et rafraîchissement automatique.
+  var PUBV = {}, PUB_TIMER = null, PUB_RAF = 0;
+  function dureeTxt(ms) { var m = Math.round(Math.max(0, ms) / 60000); return m < 1 ? "< 1 min" : m + " min"; }
+  function heureTxt(t) { var d = new Date(t); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+  function notifLocale(titre, texte) {
+    try { if (window.Notification && Notification.permission === "granted" && navigator.serviceWorker)
+      navigator.serviceWorker.ready.then(function (reg) { reg.showNotification(titre, { body: texte, icon: "duocore-192.png", tag: titre }); }); } catch (e) {}
+  }
+  function majBarresPub() {
+    var E = ((S.planif && S.planif.pubEstim) || 300) * 1000, now = Date.now();
+    Array.prototype.forEach.call(document.querySelectorAll(".pubBar"), function (el) {
+      var t0 = +el.dataset.t0, el2 = now - t0, pct = Math.min(97, Math.round(el2 / E * 100)), r = E - el2;
+      el.querySelector("i").style.width = pct + "%";
+      el.nextSibling.textContent = "⚙️ Publication en cours · " + dureeTxt(el2) + " écoulée(s) / ~" + dureeTxt(E) + " · " + (r > 0 ? "reste ≈ " + dureeTxt(r) : "un peu plus long que d'habitude… (reprise automatique si coupée)");
+    });
+  }
+  function suivrePublication(b) {
+    clearInterval(PUB_TIMER);
+    if (!document.querySelector(".pubBar, .pubAtt")) return;
+    PUB_TIMER = setInterval(function () {
+      if (!document.querySelector(".pubBar, .pubAtt") || !PL.actif || PL.onglet !== "publication" || PL.id !== b.id) { clearInterval(PUB_TIMER); return; }
+      majBarresPub();
+      if (Date.now() - PUB_RAF > 60000 && navigator.onLine) { PUB_RAF = Date.now(); rafraichirPlanif(b.id).catch(function () {}); }   // recharge et réaffiche l'onglet
+    }, 10000);
+  }
   function htmlPublication(b) {
     var T = b.tirages || [];
     if (!T.length) return "";
-    var h = "<div class='carte' style='margin-top:8px'><h3>📤 Publication des impositions</h3>";
+    var E = ((S.planif && S.planif.pubEstim) || 300) * 1000, now = Date.now();
+    // File de ce BDC : en cours puis en attente (ordre de demande) → heure de fin estimée de chacune.
+    var file = T.filter(function (t) { return t.file && (t.file.etat === "En cours" || t.file.etat === "En attente") && !/publi/i.test(t.statut || ""); })
+      .sort(function (x, y) { return (x.file.etat === "En cours" ? 0 : 1) - (y.file.etat === "En cours" ? 0 : 1) || (x.file.demande || 0) - (y.file.demande || 0); });
+    var fin = {}, cur = now;
+    file.forEach(function (t) { cur = t.file.etat === "En cours" ? Math.max(now + 30000, (t.file.quand || now) + E) : cur + E; fin[t.lettre] = cur; });
+    var nPub = T.filter(function (t) { return t.statut === "Publiée" || /publi/i.test(t.statut || ""); }).length;
+    // Notification locale quand une imposition suivie sur cet appareil vient d'être publiée.
+    T.forEach(function (t) {
+      var k = b.id + "|" + t.lettre, pub = /publi/i.test(t.statut || ""), avant = PUBV[k];
+      if (avant && avant !== "pub" && pub) notifLocale("✅ Imposition " + t.lettre + " publiée", b.libelle + " · " + nPub + "/" + T.length);
+      PUBV[k] = pub ? "pub" : (t.file && t.file.etat) || "";
+    });
+    var h = "<div class='carte' style='margin-top:8px'><h3>📤 Publication des impositions</h3>" +
+      "<div class='info'><b>" + nPub + " / " + T.length + "</b> publiée(s)" + (file.length ? " · " + file.length + " en file · fin estimée vers <b>" + heureTxt(cur) + "</b> (≈ " + dureeTxt(cur - now) + ", ~" + dureeTxt(E) + " par imposition)" : "") + "</div>" +
+      "<div style='height:8px;background:#ddd;border-radius:4px;margin:6px 0 10px'><div style='height:8px;border-radius:4px;background:#2e7d32;width:" + Math.round(nPub / T.length * 100) + "%'></div></div>";
     var aPub = 0;
     T.forEach(function (t) {
       var publie = t.statut === "Publiée" || /publi/i.test(t.statut || ""), loc = pubEnAttente(b.libelle, t.lettre), f = t.file, etat = "", coul = "";
       if (publie) { etat = "✅ Publiée"; coul = "#2e7d32"; }
       else if (loc) { etat = "⏳ Demande sur cet appareil, attend l'envoi"; coul = "#e65100"; }
-      else if (f && (f.etat === "En attente" || f.etat === "En cours")) { etat = (f.etat === "En cours" ? "⚙️ " : "⏳ ") + f.etat + (f.message ? " — " + f.message : ""); coul = "#e65100"; }
+      else if (f && f.etat === "En cours") { etat = "⚙️"; coul = "#e65100"; }
+      else if (f && f.etat === "En attente") { etat = "⏳ En attente · publiée vers " + heureTxt(fin[t.lettre] || now) + (f.message && !/^Etude/.test(f.message) ? "" : f.message ? " — " + f.message : ""); coul = "#e65100"; }
       else if (f && f.etat === "Refusé") { etat = "⛔ Refusé — " + f.message; coul = "#c62828"; }
       var coche = !publie && !loc && !(f && (f.etat === "En attente" || f.etat === "En cours")) && !!t.fmp;
       if (coche) aPub++;
@@ -7552,9 +7594,10 @@
         "<b>" + esc(t.lettre) + "</b> " + (t.comp ? "<small>(composant)</small> " : "") + esc(t.articles).substring(0, 90) + (String(t.articles).length > 90 ? "…" : "") +
         " <small>· " + Number(t.mere || 0).toLocaleString("fr-FR") + " f. mères</small>" +
         (!t.fmp && !publie ? "<br><small style='color:#c62828'>Sans feuille mère partagée : publication dans Sheets.</small>" : "") +
-        (etat ? "<br><small style='color:" + coul + "'>" + esc(etat) + "</small>" : "") + "</label>";
+        (etat === "⚙️" ? "<span class='pubBar' data-t0='" + (f.quand || now) + "' style='display:block;height:6px;background:#eee;border-radius:3px;margin:4px 0 2px;max-width:420px'><i style='display:block;height:6px;border-radius:3px;background:#e65100;width:0'></i></span><small style='color:#e65100'></small>"
+          : etat ? "<br><small class='" + (/^⏳ En attente/.test(etat) ? "pubAtt" : "") + "' style='color:" + coul + "'>" + esc(etat) + "</small>" : "") + "</label>";
     });
-    h += aPub ? "<button class='bouton' id='pubGo'>📤 Publier les impositions cochées</button><div class='info'>Contenu d'abord, composants en dernier. Chaque imposition part séparément ; PRODUCTION la publie (Etude, lots, fiches) dans la minute qui suit l'envoi. ⟳ pour suivre l'état.</div>"
+    h += aPub ? "<button class='bouton' id='pubGo'>📤 Publier les impositions cochées</button><div class='info'>Contenu d'abord, composants en dernier. Chaque imposition part séparément ; PRODUCTION la publie (Etude, lots, fiches) dans la minute qui suit l'envoi. Avancement mis à jour automatiquement (chaque minute) ; notification à chaque imposition publiée.</div>"
               : "<div class='info'>Rien à publier.</div>";
     return h + "<div id='pubMsg' class='info' style='white-space:pre-line'></div></div>";
   }
@@ -7571,7 +7614,8 @@
                  donnees: { id: b.id, bdc: b.libelle, lettre: t.lettre, controle: t.controle }, titre: "Publication imposition " + t.lettre, resume: b.libelle, essais: 0 };
       soumettre(it).then(function (r) { if (r && !r.enAttente && !r.ok) alert("⛔ " + t.lettre + " : " + r.titre + "\n" + r.message); });
     });
-    $("pubMsg").textContent = "📥 " + T.length + " demande(s) de publication envoyée(s) (ou gardées jusqu'à la connexion).";
+    $("pubMsg").textContent = "📥 " + T.length + " demande(s) de publication envoyée(s) (ou gardées jusqu'à la connexion). Vous serez notifié à chaque imposition publiée.";
+    try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (eN) {}
     setTimeout(function () { ouvrirBDC(b.id, "publication"); }, 400);
   }
 
