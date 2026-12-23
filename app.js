@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-23 SE";
+  var VERSION_APP = "2026-12-23 SF";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -6317,9 +6317,11 @@
         if (L.ouverture === undefined && !L.length && /solde\s*(de\s*)?d[eé]part|solde\s*initial|ancien\s*solde|solde\s*pr[eé]c[eé]dent|solde\s*d.ouverture|report\s*(a\s*)?nouveau|opening\s*balance/.test(n)) {   // solde d'ouverture (relevés sans colonne Solde)
           var mo = txt.replace(/\b\d{1,2}[\s\/.\-]+(?:[A-Za-zéûÉÛ]{3,9}\.?|\d{1,2})[\s\/.\-]+\d{2,4}\b/g, " ").match(/(-?\d[\d\s  .,]*\d)\s*$/); if (mo && relNombre(mo[1]) !== null) { L.ouverture = relNombre(mo[1]); L.ouvS = mo[1].replace(/\s/g, ""); }
         }
-        if (L.cloture === undefined && L.length && /solde\s*(de\s*)?(fin|final|cl[oô]ture)|nouveau\s*solde|closing\s*balance/.test(n)) {   // solde de clôture : contrôle (et « 58,742 » = 58.742 si besoin)
+        if (L.cloture === undefined && L.length && /solde\s*(de\s*)?(fin|final|cl[oô]ture)|solde\s*en\s*fin|nouveau\s*solde|closing\s*balance/.test(n)) {   // solde de clôture : contrôle (et « 58,742 » = 58.742 si besoin)
           var mc = txt.replace(/\b\d{1,2}[\s\/.\-]+(?:[A-Za-zéûÉÛ]{3,9}\.?|\d{1,2})[\s\/.\-]+\d{2,4}\b/g, " ").match(/(-?\d[\d\s  .,]*\d)\s*$/); if (mc && relNombre(mc[1]) !== null) { L.cloture = relNombre(mc[1]); L.cloS = mc[1].replace(/\s/g, ""); }
         }
+        // Lignes de solde (ouverture / clôture / fin de période) : jamais des opérations (BNG : « 20/12/2026 Solde de clôture 0 100 000 000 »).
+        if (/solde\s*(de\s*)?(d[eé]part|initial|d.ouverture|fin|final|cl[oô]ture)|solde\s*en\s*(fin|debut|periode)|ancien\s*solde|nouveau\s*solde|report\s*(a\s*)?nouveau|opening\s*balance|closing\s*balance/.test(n)) return;
         // Relevé à colonne unique « Montant » signée (DIAMA…) : Date opération · Date valeur · Référence · Montant · Libellé · Solde.
         if (!/(debit|retrait)/.test(n) && /\bmontant\b/.test(n) && /\bsolde\b/.test(n) && !/\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4}/.test(txt)) {
           var CM = { mode: "montant", hy: l.y };
