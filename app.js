@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-23 SC";
+  var VERSION_APP = "2026-12-23 SD";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -405,10 +405,15 @@
     var AB = r.anomBanque || [], EB = r.ecartsBanque || [];
     var nCor = r.general.length + AB.length + r.caisses.length + r.production.length + r.achats.length;
     var O = [["corriger", "⚠️ À corriger", nCor], ["audbanque", "🏦 Audit bancaire", (r.relevesManquants || []).length], ["audcaisse", "💵 Audit de caisse", 0],
-             ["technique", "⚙️ État technique", nT], ["histo", "🗂️ Historique", 0]];
+             ["technique", "⚙️ État technique", nT], ["decisions", "🧠 Décisions", 0], ["histo", "🗂️ Historique", 0]];
     var h = "<div class='carte pleine'><h3>🛡️ Contrôles · " + r.total + " point(s) à traiter</h3><div class='info'>" + (r.dernier ? "Dernier contrôle général : " + esc(r.dernier) : "Aucun contrôle général") + " · contrôle automatique chaque nuit vers 1 h" +
       (enCache ? " · ⏳ mise à jour…" : " · données du " + dateCourte(r.genere)) + "</div>" +
       "<div class='ligne' style='flex-wrap:wrap;gap:6px;margin-top:6px'>" + O.map(function (o) { return "<button class='bouton" + (CTL.onglet === o[0] ? "" : " second") + "' data-cto='" + o[0] + "' style='width:auto;flex:0 0 auto;margin:0'>" + o[1] + (o[2] ? " <b style='color:" + (CTL.onglet === o[0] ? "#fff" : "#ff8a80") + "'>" + o[2] + "</b>" : "") + "</button>"; }).join("") + "</div></div>";
+    // 🧠 « Déjà vu » : décision passée sur une anomalie semblable (rien n'est appliqué sans validation).
+    var refaisable = { ecriture: 1, ignorer: 1, categorie: 1, reference: 1 };
+    var dejaVu = function (d, attr) { if (!d) return "";
+      return "<div style='margin:4px 0;padding:5px 8px;border-radius:6px;background:rgba(66,165,245,.12);font-size:12.5px'>🧠 <b>Déjà vu</b> le " + dateCourte(d.date) + " par " + esc(d.par) + " (" + esc(d.id) + ") : " + esc(d.decision) +
+        (d.motif ? " — <i>" + esc(d.motif) + "</i>" : "") + (refaisable[d.action] ? " <button class='bouton second' " + attr + " style='width:auto;margin:2px 0 0 6px;padding:2px 10px'>↺ Refaire pareil</button>" : "") + "</div>"; };
     var carte = function (titre, corps, rouge) { return "<div class='carte'" + (rouge ? " style='border-color:#c62828'" : "") + "><b>" + titre + "</b>" + corps + "</div>"; };
     var btTraiter = function (src, cle, elt, an) { return "<button class='bouton second' data-ctt='" + esc(JSON.stringify({ source: src, cle: cle, elt: elt, anomalie: an })) + "' style='width:auto;margin:4px 0 0'>✅ Traité (commentaire)</button>"; };
     var COR = CTL.onglet === "corriger";
@@ -444,7 +449,7 @@
               "<div class='ligne' style='flex-wrap:wrap;gap:6px'><select id='ctS" + i + "' style='flex:1 1 180px'>" + optsM((r.comptes || []).filter(function (k) { return k.nom !== x.caisse; }).map(function (k) { return k.nom; }), "", "— payé depuis —") + "</select>" +
               "<input id='ctM" + i + "' inputmode='decimal' value='" + (av ? Math.round(av) : "") + "' style='flex:0 1 130px' placeholder='Montant'>" +
               "<button class='bouton' data-ctb='" + i + "' style='width:auto;flex:0 0 auto;margin:0'>💵 Rembourser maintenant</button></div>"; }
-          h += carte("🔸 " + esc(x.elt), "<div class='info' style='margin:2px 0'>" + esc(x.det) + (x.row ? " · " + esc(x.feuille) + " ligne " + esc(x.row) : "") + " · détectée le " + esc(x.quand) + "</div>" + act +
+          h += carte("🔸 " + esc(x.elt), "<div class='info' style='margin:2px 0'>" + esc(x.det) + (x.row ? " · " + esc(x.feuille) + " ligne " + esc(x.row) : "") + " · détectée le " + esc(x.quand) + "</div>" + dejaVu(x.deja, "data-ctrg='" + i + "'") + act +
             "<button class='bouton second' data-cti='" + i + "' style='width:auto;margin:4px 0 0'>🙈 Ignorer (motif)</button>", true);
         });
       });
@@ -457,7 +462,7 @@
       cptsB.forEach(function (cpt) {
         var E = EB.filter(function (e) { return e.compte === cpt; })[0], Lc = AB.filter(function (x) { return x.compte === cpt; });
         h += "<div class='carte pleine' style='border-color:#c62828'><div class='ligne' style='justify-content:space-between;flex-wrap:wrap'><b>🏦 " + esc(cpt) + " · " + Lc.length + " anomalie(s)</b>" +
-          "<button class='bouton' data-ctac='" + esc(cpt) + "' style='width:auto;flex:0 0 auto;margin:0;padding:4px 12px'>🔎 Audit compte</button>" +
+          "<button class='bouton' data-ctaud='" + esc(cpt) + "' style='width:auto;flex:0 0 auto;margin:0;padding:4px 12px'>🔎 Audit compte</button>" +
           (E ? "<span class='info' style='margin:0'>Écart au " + esc(fr(E.soldeAu)) + " (recalculé) : <b style='color:" + (Math.abs(E.ecart || 0) > 1 ? "#ff8a80" : "#81c784") + "'>" + gnf(E.ecart) + "</b>" + (E.ecartAudit !== undefined && Math.round(E.ecartAudit) !== Math.round(E.ecart) ? " (audit : " + gnf(E.ecartAudit) + ")" : "") + "</span>" : "") + "</div>" +
           (E && Math.abs(E.ecart || 0) > 1 ? "<div class='info' style='margin:2px 0'>Somme des lignes « sur le relevé seul » : " + gnf(Lc.filter(function (x) { return x.sens === "Relevé seul"; }).reduce(function (t, x) { return t + x.m; }, 0)) + " · « dans Base seule » : " + gnf(Lc.filter(function (x) { return x.sens === "Base seule"; }).reduce(function (t, x) { return t + x.m; }, 0)) + "</div>" : "");
         if (E && E.chercher && !Lc.length && Math.abs(E.ecart || 0) > 1) h += "<div class='info' style='margin:4px 0;color:#ffb74d'>Toutes les lignes auditées concordent : l'écart vient d'une période pas encore comparée ou d'une ligne de Base modifiée depuis l'audit.</div>" +
@@ -466,7 +471,7 @@
           var cand = AB.filter(function (z) { return z.compte === cpt && z.sens !== x.sens && (z.m < 0) === (x.m < 0); })
             .sort(function (a, b) { return Math.abs(Math.abs(a.m) - Math.abs(x.m)) - Math.abs(Math.abs(b.m) - Math.abs(x.m)); });
           h += "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between;gap:8px'><span>" + (rel ? "⚠️ <b>Sur le relevé, absente de Base</b>" : "❓ <b>Dans Base, absente du relevé</b>") + "<br>" + esc(fr(x.d)) + " · " + esc(x.lib) + "</span>" +
-            "<b style='white-space:nowrap;color:" + (x.m < 0 ? "#ff8a80" : "#81c784") + "'>" + mtDev(x.m, dvCpt(x.compte)) + "</b></div>" + (x.note ? "<div class='info' style='margin:2px 0;color:#ffb74d'>" + esc(x.note) + "</div>" : "") +
+            "<b style='white-space:nowrap;color:" + (x.m < 0 ? "#ff8a80" : "#81c784") + "'>" + mtDev(x.m, dvCpt(x.compte)) + "</b></div>" + (x.note ? "<div class='info' style='margin:2px 0;color:#ffb74d'>" + esc(x.note) + "</div>" : "") + dejaVu(x.deja, "data-ctrb='" + i + "'") +
             "<div class='ligne' style='gap:6px;flex-wrap:wrap;margin-top:4px'>" +
             (x.virInt && x.virInt.rh ? "<div class='info' style='margin:0 0 4px;width:100%'>👥 Base : " + mtDev(x.virInt.base.montant, dvCpt(x.compte)) + " le " + jourFr(x.virInt.base.date) + " → montant réel " + mtDev(x.virInt.total, dvCpt(x.compte)) + "</div><button class='bouton' data-ctvc='" + i + "' style='width:auto;margin:0;padding:4px 10px'>✔ Corriger dans Base</button>" :
              x.virInt ? "<div class='info' style='margin:0 0 4px;width:100%'>" + gnf(x.virInt.main) + " viré + " + x.virInt.frais.length + " frais · " + (x.virInt.base ? "Base : " + gnf(x.virInt.base.montant) + " le " + jourFr(x.virInt.base.date) + " → " + gnf(x.virInt.total) + (x.virInt.fraisBase && x.virInt.fraisBase.length ? " · " + x.virInt.fraisBase.length + " frais à part retirés" : "") : "aucune écriture dans Base") + "</div>" +
@@ -513,6 +518,11 @@
       h += carte("🧾 Opérations DuoCore absentes de Base (" + (T.absentes || []).length + ")", (T.absentes || []).length ? "<div class='info'>" + T.absentes.map(esc).join("<br>") + "</div><button class='bouton' id='ctW' style='width:auto;margin:4px 0 0'>🧾 Réécrire dans Base</button>" : "<div class='info'>✅ Toutes les opérations clôturées figurent dans Base.</div>", (T.absentes || []).length);
       if ((T.doubles || []).length) h += carte("⚠️ Opérations en double dans Base (" + T.doubles.length + ")", "<div class='info'>" + T.doubles.map(esc).join("<br>") + "</div>", true);
     }
+    if (CTL.onglet === "decisions") {
+      var D = r.decisions || [];
+      h += "<div class='carte pleine'><h3>🧠 Historique des décisions (" + D.length + ")</h3><div class='info'>Chaque intervention sur une anomalie est gardée : elle sert à reconnaître les cas semblables (« Déjà vu ») et à empêcher une 2e correction de la même ligne." + (r.dg ? " Vous pouvez annuler une décision (elle n'est plus utilisée et l'anomalie revient)." : " Seul le DG peut annuler une décision.") + "</div>" +
+        "<input id='ctDecQ' placeholder='🔎 Rechercher (compte, libellé, décision, agent, D-2026-…)' value='" + esc(CTL.decQ || "") + "'></div><div id='ctDecL'></div>";
+    }
     if (CTL.onglet === "histo") {
       h += "<div class='sect'>🙈 Anomalies ignorées</div>" + (r.ignorees.length ? r.ignorees.map(function (x) { return carte(esc(x["Contrôle"]) + " · " + dateCourte(+x.Date), "<div class='info' style='margin:2px 0'>" + esc(x["Élément"]) + "<br>Motif : <b>" + esc(x.Motif) + "</b> · " + esc(x.Agent) + "</div>"); }).join("") : "<div class='info'>Aucune.</div>");
       h += "<div class='sect'>✅ Anomalies traitées</div>" + (r.traitees.length ? r.traitees.map(function (x) { return carte(esc(x.Source) + " · " + dateCourte(+x.Date), "<div class='info' style='margin:2px 0'>" + esc(x["Élément"]) + " — " + esc(x.Anomalie) + "<br>Commentaire : <b>" + esc(x.Commentaire) + "</b> · " + esc(x.Agent) + "</div>"); }).join("") : "<div class='info'>Aucune.</div>");
@@ -520,6 +530,22 @@
     $("vueListe").innerHTML = h; montrer("vueListe");
     var Q = function (sel, f) { Array.prototype.forEach.call($("vueListe").querySelectorAll(sel), f); };
     Q("[data-cto]", function (b) { b.onclick = function () { CTL.onglet = b.getAttribute("data-cto"); rendreCtl(r); }; });
+    if ($("ctDecL")) { var dessinerDec = function () {
+        var q = String(CTL.decQ || "").toLowerCase().trim(), D = (r.decisions || []).filter(function (d) { return !q || [d.id, d.domaine, d.contexte, d.element, d.decision, d.motif, d.par].join(" ").toLowerCase().indexOf(q) >= 0; });
+        $("ctDecL").innerHTML = D.slice(0, 200).map(function (d) { var ann = !/^Active/.test(d.statut);
+          return "<div class='carte'" + (ann ? " style='opacity:.6'" : "") + "><div class='ligne' style='justify-content:space-between;gap:8px;flex-wrap:wrap'><b>" + esc(d.id) + " · " + esc(d.domaine) + " · " + esc(d.contexte) + "</b><span class='info' style='margin:0'>" + dateCourte(d.date) + " · " + esc(d.par) + "</span></div>" +
+            "<div style='font-size:13px;margin:2px 0'>" + esc(d.element) + (d.montant !== null && d.montant !== undefined ? " · <b>" + gnf(d.montant) + "</b>" : "") + "</div>" +
+            "<div style='font-size:13px'>➡️ " + esc(d.decision) + (d.motif ? " — <i>" + esc(d.motif) + "</i>" : "") + "</div>" +
+            (ann ? "<div class='info' style='color:#ff8a80'>⛔ " + esc(d.statut) + (d.annule ? " · " + esc(d.annule) : "") + "</div>" : r.dg ? "<button class='bouton second' data-ctda='" + esc(d.id) + "' style='width:auto;margin:4px 0 0;padding:3px 12px'>↩️ Annuler la décision</button>" : "") + "</div>"; }).join("") ||
+          "<div class='carte info'>Aucune décision" + (q ? " pour « " + esc(q) + " »" : " mémorisée pour l'instant") + ".</div>";
+        Array.prototype.forEach.call($("ctDecL").querySelectorAll("[data-ctda]"), function (b) { b.onclick = function () { var id = b.getAttribute("data-ctda"), m = prompt("Annuler la décision " + id + " ?\nElle ne sera plus utilisée et l'anomalie reviendra.\n\nMotif :", ""); if (m === null) return; ctlAction({ op: "decAnnuler", id: id, motif: m.trim() }, b, "↩️ Annuler la décision"); }; });
+      };
+      $("ctDecQ").oninput = function () { CTL.decQ = this.value; dessinerDec(); }; dessinerDec(); }
+    // ↺ Refaire pareil : contrôle général (même décision que la fois précédente, après confirmation).
+    Q("[data-ctrg]", function (b) { b.onclick = function () { var x = r.general[+b.getAttribute("data-ctrg")], d = x.deja; if (!d) return;
+      if (d.action === "ignorer") { if (confirm("Ignorer comme " + d.id + " ?\nMotif : " + d.motif)) ctlAction({ op: "ignorer", cle: x.cle, motif: "Comme " + d.id + " : " + d.motif }, b, "↺ Refaire pareil"); }
+      else if (d.action === "categorie" && d.params && d.params.categorie) { if (confirm("Corriger dans Base : catégorie « " + d.params.categorie + " » (comme " + d.id + ") ?")) ctlAction({ op: "categorie", cle: x.cle, categorie: d.params.categorie, motif: "Comme " + d.id }, b, "↺ Refaire pareil"); }
+      else if (d.action === "reference") { if (confirm("Catégorie actuelle = référence (comme " + d.id + ") ?")) ctlAction({ op: "reference", cle: x.cle }, b, "↺ Refaire pareil"); } }; });
     Q("[data-cta]", function (b) { b.onclick = function () { ctlOuvrirAudit(b.getAttribute("data-cta"), b); }; });
     Q("[data-cts]", function (a) { a.onclick = function (ev) { ev.preventDefault(); var el = $(a.getAttribute("data-cts")); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
     if ($("ctV")) $("ctV").onclick = function () { ctlAction({ op: "verifier" }, this, "🔎 Vérifier les anomalies"); };
@@ -534,8 +560,8 @@
       if (confirm("Rembourser " + mt + " de « " + src + " » vers « " + x.caisse + " » ?\nL'opération est inscrite tout de suite dans Base, sans validation.")) ctlAction({ op: "rembourser", cle: x.cle, source: src, montant: mt }, b, "💵 Rembourser maintenant"); }; });
     Q("[data-cteb]", function (b) { b.onclick = function () { var k = b.getAttribute("data-cteb").split("|"), x = r.erreursBanque[+k[0]], c = prompt((k[1] === "resolue" ? "Erreur banque résolue" : "Réclamation envoyée à la banque") + " : " + x.compte + "\n\nCommentaire (obligatoire) :"); if (!c || c.trim().length < 3) return; ctlAction({ op: "errbanque", cle: x.cle, etat: k[1], commentaire: c.trim() }, b, b.textContent); }; });
     // 🔎 Audit compte : ouvre l'audit du dernier relevé déposé de ce compte (lignes relevé ↔ Base, corrections en série) ; sinon l'audit manuel du compte.
-    Q("[data-ctac]", function (b) { b.onclick = function () {
-      var cpt = b.getAttribute("data-ctac"), t0 = b.textContent; b.disabled = true; b.textContent = "⏳…";
+    Q("[data-ctaud]", function (b) { b.onclick = function () {
+      var cpt = b.getAttribute("data-ctaud"), t0 = b.textContent; b.disabled = true; b.textContent = "⏳…";
       var fini = function () { b.disabled = false; b.textContent = t0; };
       // 1. Comptes de trésorerie (liste de l'audit) chargés au besoin ; 2. lignes du relevé déposé ; sinon audit manuel du compte.
       var treso = S.treso && S.treso.comptes ? Promise.resolve() : api({ api: "treso" }).then(function (t) { t.recu = Date.now(); S.treso = t; ecrire("treso", t); });
@@ -576,6 +602,12 @@
           objet: "Virement international " + x.virInt.lib.replace(/\/+$/, "") + " (" + gnf(x.virInt.main) + " + " + x.virInt.frais.length + " frais bancaires)", dateEffet: new Date(x.d + "T12:00:00").getTime(), anomBanque: x.cle }); return; }
         formulaireFin({ type: "Opération constatée", op: x.m < 0 ? "Prelevement bancaire" : "Credit bancaire", societe: cF ? cF.societe : "", compte: x.compte, devise: (cF && cF.devise) || "GNF", montant: Math.abs(x.m),
           objet: "Relevé : " + x.lib.substring(0, 150) + (x.imp && x.imp !== "?" ? " [IMP:" + x.imp + "]" : ""), categorie: x.imp ? "Impôts et taxes" : "", dateEffet: new Date(x.d + "T12:00:00").getTime(), anomBanque: x.cle }); };
+      if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); }); }; });
+    // ↺ Refaire pareil (banque) : même écriture que la fois précédente (type, catégorie, contrepartie…), formulaire pré-rempli à valider.
+    Q("[data-ctrb]", function (b) { b.onclick = function () { var x = AB[+b.getAttribute("data-ctrb")], d = x.deja; if (!d || d.action !== "ecriture") return;
+      var ouvrir = function () { var cF = ((S.fin && S.fin.comptes) || []).concat((S.treso && S.treso.comptes) || []).filter(function (c) { return String(c.nom).toUpperCase() === String(x.compte).toUpperCase() && c.societe; })[0];
+        formulaireFin(Object.assign({ type: "Opération constatée", op: x.m < 0 ? "Prelevement bancaire" : "Credit bancaire", societe: cF ? cF.societe : "", devise: (cF && cF.devise) || "GNF" }, d.params || {},
+          { compte: x.compte, montant: Math.abs(x.m), objet: "Relevé : " + x.lib.substring(0, 150) + " (comme " + d.id + ")", dateEffet: new Date(x.d + "T12:00:00").getTime(), anomBanque: x.cle })); };
       if (S.fin) ouvrir(); else rafraichirFin().then(ouvrir, function () { alert("⛔ Finances indisponible (réseau)."); }); }; });
     Q("[data-ctt]", function (b) { b.onclick = function () { var o = JSON.parse(b.getAttribute("data-ctt")), c = prompt("Traité : " + o.elt + "\n" + o.anomalie + "\n\nCommentaire (obligatoire) :"); if (!c || c.trim().length < 3) return; ctlAction(Object.assign({ op: "traiter", commentaire: c.trim() }, o), b, "✅ Traité (commentaire)"); }; });
   }
