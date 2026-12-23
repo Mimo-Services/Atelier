@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-23 SB";
+  var VERSION_APP = "2026-12-23 SC";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -536,15 +536,19 @@
     // 🔎 Audit compte : ouvre l'audit du dernier relevé déposé de ce compte (lignes relevé ↔ Base, corrections en série) ; sinon l'audit manuel du compte.
     Q("[data-ctac]", function (b) { b.onclick = function () {
       var cpt = b.getAttribute("data-ctac"), t0 = b.textContent; b.disabled = true; b.textContent = "⏳…";
-      api({ api: "audit", op: "lignesDepot", compte: cpt, semaine: "" }, 120000).then(function (x) {
-        if (x && x.ok && (x.lignes || []).length) { AUD.compte = cpt; AUD.semaineDepot = ""; AUD.lignes = x.lignes; AUD.fichier = x.fichier; AUD.fichierData = null; AUD.depuisDepot = true; AUD.lien = x.lien || ""; AUD.res = null; AUD.msg = "";
-          afficherAudit("banque"); if ($("abGo")) $("abGo").click(); return; }
-        throw new Error((x && x.message) || "aucun relevé déposé");
-      }).catch(function () {   // pas de relevé déposé pour la période : audit manuel du compte (dépôt d'un relevé)
-        AUD.compte = cpt; AUD.lignes = null; AUD.fichier = ""; AUD.fichierData = null; AUD.depuisDepot = false; AUD.semaineDepot = ""; AUD.lien = ""; AUD.res = null;
-        AUD.msg = "Aucun relevé déposé pour " + cpt + " sur la période : déposez le relevé ici pour l'auditer.";
-        b.disabled = false; b.textContent = t0; ctlOuvrirAudit("banque", b);
-      });
+      var fini = function () { b.disabled = false; b.textContent = t0; };
+      // 1. Comptes de trésorerie (liste de l'audit) chargés au besoin ; 2. lignes du relevé déposé ; sinon audit manuel du compte.
+      var treso = S.treso && S.treso.comptes ? Promise.resolve() : api({ api: "treso" }).then(function (t) { t.recu = Date.now(); S.treso = t; ecrire("treso", t); });
+      treso.then(function () {
+        return api({ api: "audit", op: "lignesDepot", compte: cpt, semaine: "" }, 120000).then(function (x) { return x; }, function (e) { return { ok: false, message: e.message }; });
+      }).then(function (x) {
+        AUD.compte = cpt; AUD.fichierData = null; AUD.semaineDepot = ""; AUD.res = null; AUD.msg = "";
+        if (x && x.ok && (x.lignes || []).length) { AUD.lignes = x.lignes; AUD.fichier = x.fichier || ""; AUD.depuisDepot = true; AUD.lien = x.lien || ""; }
+        else { AUD.lignes = null; AUD.fichier = ""; AUD.depuisDepot = false; AUD.lien = ""; AUD.msg = "Aucun relevé déposé pour " + cpt + " sur la période : déposez son relevé ici pour l'auditer."; }
+        var m0 = AUD.msg; S.navActif = "controles"; afficherAudit("banque"); try { majRail(); } catch (eR) {}
+        if (m0) { AUD.msg = m0; afficherAudit(); }
+        if (AUD.lignes && $("abGo")) $("abGo").click();
+      }).catch(function (e) { fini(); alert("⛔ Audit compte : " + e.message); });
     }; });
     Q("[data-ctog]", function (b) { b.onclick = function () {
       AUD.compte = b.getAttribute("data-ctog"); AUD.du = b.getAttribute("data-du"); AUD.au = b.getAttribute("data-au");
