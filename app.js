@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-23 SD";
+  var VERSION_APP = "2026-12-23 SE";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -6805,7 +6805,7 @@
           " <button class='bouton second' id='abFx' style='width:auto;display:inline-block;margin:0 0 0 6px;padding:2px 8px'>✕ Retirer le fichier</button>" +
           (AUD.fusion ? "<br>📎 " + AUD.fusion.fichiers.length + " relevés réunis : " + esc(AUD.fusion.fichiers.join(" · ")) + (AUD.fusion.doublons ? " · " + AUD.fusion.doublons + " ligne(s) en commun comptée(s) une seule fois" : "") + " · copie Drive non gardée (plusieurs fichiers)" : "") : esc(AUD.msg || "Le fichier est lu sur l'appareil ; seules les lignes (date, libellé, montants) sont envoyées.")) + "</div>" +
       audFichCouvHtml() +
-      "<label>📅 Période à auditer <span class='info'>(facultatif : vide = tout le relevé)</span></label><div class='ligne' style='gap:6px'><input type='date' id='abDu' value='" + esc(AUD.du || "") + "'><input type='date' id='abAu' value='" + esc(AUD.au || "") + "'>" +
+      "<label>📅 Période à auditer <span class='info'>(facultatif : vide = tout le relevé)</span></label><div class='ligne' style='gap:6px'><input type='date' id='abDu' min='2020-01-01' max='2099-12-31' value='" + esc(AUD.du || "") + "'><input type='date' id='abAu' min='2020-01-01' max='2099-12-31' value='" + esc(AUD.au || "") + "'>" +
         (AUD.du || AUD.au ? "<button class='bouton second' id='abPx' style='width:auto;margin:6px 0 0'>✕</button>" : "") + "</div>" +
       "<div class='info' id='abPi'>" + esc(audPeriodeInfo()) + (AUD.relPeriode && !AUD.lignes ? " <a href='" + esc(AUD.relPeriode.url) + "' target='_blank' rel='noopener'>📎 " + esc(AUD.relPeriode.nom) + "</a>" : "") + "</div>" +
       "<button class='bouton' id='abGo'" + (AUD.lignes || (AUD.du && AUD.au) ? "" : " disabled") + ">🔎 Comparer avec Base" + (!AUD.lignes && AUD.du && AUD.au ? " (relevés en mémoire)" : AUD.du || AUD.au ? " (période choisie)" : "") + "</button>" +
@@ -6954,7 +6954,9 @@
         });
       }).catch(function (e) { alert("⛔ " + e.message); AUD.msg = ""; afficherAudit(); });
     };
-    var majP = function () { AUD.du = $("abDu").value || ""; AUD.au = $("abAu").value || ""; if (AUD.du && AUD.au && AUD.au < AUD.du) { alert("⛔ La fin doit suivre le début."); $("abAu").value = AUD.au = ""; } AUD.res = null; afficherAudit(); };
+    // Saisie au clavier : la date change à chaque chiffre de l'année (0002, 0020, 0202…) → on attend une année complète (≥ 2020) avant de réafficher.
+    var dateOk = function (v) { return !v || /^20[2-9]\d-\d{2}-\d{2}$/.test(v); };
+    var majP = function () { if (!dateOk($("abDu").value) || !dateOk($("abAu").value)) return; AUD.du = $("abDu").value || ""; AUD.au = $("abAu").value || ""; if (AUD.du && AUD.au && AUD.au < AUD.du) { alert("⛔ La fin doit suivre le début."); $("abAu").value = AUD.au = ""; } AUD.res = null; afficherAudit(); };
     $("abDu").onchange = majP; $("abAu").onchange = majP;
     if ($("abPx")) $("abPx").onclick = function () { AUD.du = AUD.au = ""; AUD.res = null; afficherAudit(); };
     $("abGo").onclick = function () {
