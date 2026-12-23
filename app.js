@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-17 RZ";
+  var VERSION_APP = "2026-12-23 SB";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -457,6 +457,7 @@
       cptsB.forEach(function (cpt) {
         var E = EB.filter(function (e) { return e.compte === cpt; })[0], Lc = AB.filter(function (x) { return x.compte === cpt; });
         h += "<div class='carte pleine' style='border-color:#c62828'><div class='ligne' style='justify-content:space-between;flex-wrap:wrap'><b>🏦 " + esc(cpt) + " · " + Lc.length + " anomalie(s)</b>" +
+          "<button class='bouton' data-ctac='" + esc(cpt) + "' style='width:auto;flex:0 0 auto;margin:0;padding:4px 12px'>🔎 Audit compte</button>" +
           (E ? "<span class='info' style='margin:0'>Écart au " + esc(fr(E.soldeAu)) + " (recalculé) : <b style='color:" + (Math.abs(E.ecart || 0) > 1 ? "#ff8a80" : "#81c784") + "'>" + gnf(E.ecart) + "</b>" + (E.ecartAudit !== undefined && Math.round(E.ecartAudit) !== Math.round(E.ecart) ? " (audit : " + gnf(E.ecartAudit) + ")" : "") + "</span>" : "") + "</div>" +
           (E && Math.abs(E.ecart || 0) > 1 ? "<div class='info' style='margin:2px 0'>Somme des lignes « sur le relevé seul » : " + gnf(Lc.filter(function (x) { return x.sens === "Relevé seul"; }).reduce(function (t, x) { return t + x.m; }, 0)) + " · « dans Base seule » : " + gnf(Lc.filter(function (x) { return x.sens === "Base seule"; }).reduce(function (t, x) { return t + x.m; }, 0)) + "</div>" : "");
         if (E && E.chercher && !Lc.length && Math.abs(E.ecart || 0) > 1) h += "<div class='info' style='margin:4px 0;color:#ffb74d'>Toutes les lignes auditées concordent : l'écart vient d'une période pas encore comparée ou d'une ligne de Base modifiée depuis l'audit.</div>" +
@@ -532,6 +533,19 @@
       if (!src || !mt) { alert("Choisissez le compte qui paie et le montant."); return; }
       if (confirm("Rembourser " + mt + " de « " + src + " » vers « " + x.caisse + " » ?\nL'opération est inscrite tout de suite dans Base, sans validation.")) ctlAction({ op: "rembourser", cle: x.cle, source: src, montant: mt }, b, "💵 Rembourser maintenant"); }; });
     Q("[data-cteb]", function (b) { b.onclick = function () { var k = b.getAttribute("data-cteb").split("|"), x = r.erreursBanque[+k[0]], c = prompt((k[1] === "resolue" ? "Erreur banque résolue" : "Réclamation envoyée à la banque") + " : " + x.compte + "\n\nCommentaire (obligatoire) :"); if (!c || c.trim().length < 3) return; ctlAction({ op: "errbanque", cle: x.cle, etat: k[1], commentaire: c.trim() }, b, b.textContent); }; });
+    // 🔎 Audit compte : ouvre l'audit du dernier relevé déposé de ce compte (lignes relevé ↔ Base, corrections en série) ; sinon l'audit manuel du compte.
+    Q("[data-ctac]", function (b) { b.onclick = function () {
+      var cpt = b.getAttribute("data-ctac"), t0 = b.textContent; b.disabled = true; b.textContent = "⏳…";
+      api({ api: "audit", op: "lignesDepot", compte: cpt, semaine: "" }, 120000).then(function (x) {
+        if (x && x.ok && (x.lignes || []).length) { AUD.compte = cpt; AUD.semaineDepot = ""; AUD.lignes = x.lignes; AUD.fichier = x.fichier; AUD.fichierData = null; AUD.depuisDepot = true; AUD.lien = x.lien || ""; AUD.res = null; AUD.msg = "";
+          afficherAudit("banque"); if ($("abGo")) $("abGo").click(); return; }
+        throw new Error((x && x.message) || "aucun relevé déposé");
+      }).catch(function () {   // pas de relevé déposé pour la période : audit manuel du compte (dépôt d'un relevé)
+        AUD.compte = cpt; AUD.lignes = null; AUD.fichier = ""; AUD.fichierData = null; AUD.depuisDepot = false; AUD.semaineDepot = ""; AUD.lien = ""; AUD.res = null;
+        AUD.msg = "Aucun relevé déposé pour " + cpt + " sur la période : déposez le relevé ici pour l'auditer.";
+        b.disabled = false; b.textContent = t0; ctlOuvrirAudit("banque", b);
+      });
+    }; });
     Q("[data-ctog]", function (b) { b.onclick = function () {
       AUD.compte = b.getAttribute("data-ctog"); AUD.du = b.getAttribute("data-du"); AUD.au = b.getAttribute("data-au");
       AUD.lignes = null; AUD.fichier = ""; AUD.fichierData = null; AUD.depuisDepot = false; AUD.semaineDepot = ""; AUD.lien = ""; AUD.res = null; AUD.msg = "";
