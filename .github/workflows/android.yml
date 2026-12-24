@@ -1,0 +1,53 @@
+# Compile l'app Android DuoCore et publie DuoCore.apk à la racine du site (téléchargeable par les opérateurs).
+name: "Android : compiler l'app"
+on:
+  push:
+    paths: ["android-app/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    env:
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Dépendances
+        run: npm install --no-audit --no-fund
+      - name: Projet Android
+        run: |
+          rm -rf android
+          npx cap add android
+          mkdir -p assets && cp ../duocore-512.png assets/icon-only.png
+          npx capacitor-assets generate --android --iconBackgroundColor '#1a1a2e' --iconBackgroundColorDark '#1a1a2e' --splashBackgroundColor '#1a1a2e' --splashBackgroundColorDark '#1a1a2e'
+          node scripts/preparer.js
+          npx cap sync android
+      - name: Compilation (APK signé)
+        working-directory: android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+      - name: Publier DuoCore.apk sur le site
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk ../DuoCore.apk
+          cd ..
+          git config user.name "DuoCore Android"
+          git config user.email "actions@github.com"
+          git add DuoCore.apk
+          git commit -m "App Android 1.0.${GITHUB_RUN_NUMBER} [skip ci]" || echo "Rien de nouveau"
+          git pull --rebase && git push
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DuoCore-apk
+          path: android-app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
