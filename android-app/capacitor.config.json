@@ -1,0 +1,12 @@
+{
+  "appId": "com.mimoservices.duocore",
+  "appName": "DuoCore",
+  "webDir": "www",
+  "server": {
+    "url": "https://mimo-services.github.io/Atelier/",
+    "cleartext": false,
+    "allowNavigation": ["mimo-services.github.io", "script.google.com", "*.googleusercontent.com", "www.gstatic.com", "*.googleapis.com"]
+  },
+  "android": { "allowMixedContent": false },
+  "plugins": { "PushNotifications": { "presentationOptions": ["badge", "sound", "alert"] } }
+}
