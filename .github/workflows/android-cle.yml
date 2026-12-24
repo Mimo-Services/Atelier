@@ -1,0 +1,20 @@
+# À lancer UNE SEULE FOIS : crée la clé de signature de l'app (après avoir créé le secret ANDROID_KEY_PASSWORD).
+# Téléchargez l'artefact « cle-android », copiez le contenu de duocore-jks.txt dans le secret ANDROID_KEYSTORE_B64, puis supprimez l'artefact.
+name: "Android : créer la clé (une fois)"
+on: workflow_dispatch
+jobs:
+  cle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Contrôle du mot de passe
+        env: { P: "${{ secrets.ANDROID_KEY_PASSWORD }}" }
+        run: |
+          if [ ${#P} -lt 8 ]; then echo "⛔ Créez d'abord le secret ANDROID_KEY_PASSWORD (8 caractères minimum)."; exit 1; fi
+      - name: Génération
+        env: { P: "${{ secrets.ANDROID_KEY_PASSWORD }}" }
+        run: |
+          keytool -genkeypair -v -keystore duocore.jks -alias duocore -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$P" -keypass "$P" -dname "CN=DuoCore, O=Mimo Services, C=GN"
+          base64 -w0 duocore.jks > duocore-jks.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: cle-android, path: duocore-jks.txt, retention-days: 1 }
