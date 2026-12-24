@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-24 SN";
+  var VERSION_APP = "2026-12-24 SP";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -725,7 +725,7 @@
       b.onclick = function () { var r = rc[+b.getAttribute("data-i")]; ouvrirLot(r.bdc, r.cle); };
     });
     $("urlServeur").value = S.url || "";
-    majCarteNotif();
+    majCarteNotif(); majCarteTg();
     if ($("infoAffichage")) $("infoAffichage").textContent = "Affichage actuel : " + (modePC() ? "PC / tablette" : "Téléphone");
     $("infoVersion").textContent = "Application " + VERSION_APP + (d ? " · serveur " + d.version : "");
   }
@@ -3231,7 +3231,52 @@
   var FIREBASE_SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
   function notifDispo() { return "Notification" in window && "serviceWorker" in navigator && "PushManager" in window; }
   function iosHorsEcranAccueil() { return /iphone|ipad|ipod/i.test(navigator.userAgent) && !(navigator.standalone || matchMedia("(display-mode: standalone)").matches); }
+  /* ---------- 📱 App Android native (Capacitor) : notifications Firebase natives, canal « Alertes DuoCore » ---------- */
+  function natif() { try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) { return false; } }
+  function PN() { return natif() && window.Capacitor.Plugins ? window.Capacitor.Plugins.PushNotifications : null; }
+  var NATJ = null;
+  function activerNotifNatif(test) {
+    var P = PN();
+    if (!P) return Promise.reject(new Error("module de notifications absent : réinstallez l'app DuoCore à jour"));
+    if (!S.agent) return Promise.reject(new Error("connectez-vous d'abord (agent)"));
+    return P.checkPermissions().then(function (r) { return r.receive === "granted" ? r : P.requestPermissions(); }).then(function (r) {
+      if (r.receive !== "granted") throw new Error("autorisation refusée : Paramètres › Applications › DuoCore › Notifications");
+      try { P.createChannel({ id: "alertes", name: "Alertes DuoCore", description: "Demandes, validations, publications, anomalies", importance: 5, visibility: 1, vibration: true, lights: true }); } catch (e) {}
+      return new Promise(function (ok, ko) {
+        NATJ = { ok: ok, ko: ko }; P.register();
+        setTimeout(function () { if (NATJ) { NATJ = null; ko(new Error("aucun jeton reçu (services Google Play à jour ?)")); } }, 20000);
+      });
+    }).then(function (jeton) {
+      return api({ api: "notifEnregistrer", token: jeton, appareil: "App Android · " + ((navigator.userAgent.match(/Android [\d.]+/) || [""])[0]), natif: true, test: !!test }).then(function () {
+        return ecrire("notif", { jeton: jeton, agent: S.agent.nom, quand: Date.now(), natif: true });
+      });
+    });
+  }
+  function majCarteNotifNatif() {
+    var i = $("infoNotif"), b = $("btnNotif"), P = PN(); if (!i) return;
+    b.style.display = "";
+    if (!P) { i.textContent = "Module de notifications absent : réinstallez l'app DuoCore à jour."; b.disabled = true; return; }
+    if (!S.agent) { i.textContent = "Connectez-vous d'abord (agent)."; b.disabled = true; return; }
+    P.checkPermissions().then(function (r) { return lire("notif").then(function (n) {
+      var ok = n && n.natif && n.agent === S.agent.nom && r.receive === "granted";
+      b.disabled = false;
+      i.textContent = r.receive === "denied" ? "⛔ Notifications bloquées : Paramètres › Applications › DuoCore › Notifications › Autoriser." :
+        ok ? "✅ Notifications de l'app Android actives pour " + n.agent + " (comme WhatsApp : son, vibration, écran verrouillé)." : "Inactives sur ce téléphone.";
+      b.textContent = ok ? "Envoyer une notification de test" : "Activer sur ce téléphone";
+    }); });
+  }
+  if (natif() && PN()) (function () {
+    var P = PN();
+    P.addListener("registration", function (t) { if (NATJ) { var x = NATJ; NATJ = null; x.ok(t.value); } });
+    P.addListener("registrationError", function (e) { if (NATJ) { var x = NATJ; NATJ = null; x.ko(new Error((e && e.error) || "erreur d'inscription")); } });
+    P.addListener("pushNotificationReceived", function (n) {   // app ouverte : bandeau dans l'app
+      var d = n.data || {}; d.titre = d.titre || n.title; d.texte = d.texte || n.body;
+      clocheBandeau(d); setTimeout(majCloche, 800); synchroniser(true).catch(function () {});
+    });
+    P.addListener("pushNotificationActionPerformed", function (a) { ouvrirDepuisNotif((a && a.notification && a.notification.data) || {}); });
+  })();
   function majCarteNotif() {
+    if (natif()) return majCarteNotifNatif();
     var i = $("infoNotif"), b = $("btnNotif"); if (!i) return;
     var cfg = S.formulaires && S.formulaires.notif;
     lire("notif").then(function (n) {
@@ -3246,11 +3291,45 @@
       b.textContent = ok ? "Envoyer une notification de test" : "Activer sur cet appareil";
     });
   }
+  /* ---------- 📲 Alertes Telegram (doublon fiable des notifications) ---------- */
+  var TGV = { attente: false };
+  function majCarteTg() {
+    var i = $("infoTg"), b = $("btnTg"), v = $("btnTgV"); if (!i) return;
+    var tg = S.formulaires && S.formulaires.tg;
+    if (!S.agent) { i.textContent = "Connectez-vous d'abord (agent)."; b.disabled = true; v.style.display = "none"; return; }
+    if (!tg) { i.textContent = "Pas encore configurées sur le serveur (BASE › 📲 Configurer les alertes Telegram), ou ⟳ à faire."; b.disabled = true; v.style.display = "none"; return; }
+    b.disabled = false;
+    i.innerHTML = tg.lie ? "✅ Lié à Telegram (@" + esc(tg.bot) + ") : les alertes de " + esc(S.agent.nom) + " y arrivent aussi. Pour arrêter : envoyez /stop au bot." :
+      "Recevez aussi les alertes comme un message Telegram (@" + esc(tg.bot) + ") : elles arrivent même téléphone en veille. Telegram doit être installé.";
+    b.textContent = tg.lie ? "Envoyer une alerte de test" : "Lier Telegram";
+    v.style.display = TGV.attente && !tg.lie ? "" : "none";
+  }
+  function verifierTg(test) {
+    var i = $("infoTg"); i.textContent = "⏳ Vérification…";
+    return api({ api: "tgVerifier", test: !!test }).then(function (r) {
+      if (S.formulaires) { S.formulaires.tg = S.formulaires.tg || {}; S.formulaires.tg.lie = !!r.lie; ecrire("formulaires", S.formulaires); }
+      if (r.lie) TGV.attente = false;
+      majCarteTg(); i.textContent = (r.lie ? "✅ " : "⏳ ") + r.message;
+    }, function (e) { majCarteTg(); i.textContent = "⛔ " + e.message; });
+  }
+  if ($("btnTg")) $("btnTg").onclick = function () {
+    var tg = S.formulaires && S.formulaires.tg;
+    if (tg && tg.lie) { verifierTg(true); return; }
+    var b = this; b.disabled = true; $("infoTg").textContent = "⏳ Préparation du lien…";
+    api({ api: "tgLier" }).then(function (r) {
+      TGV.attente = true; b.disabled = false; majCarteTg();
+      $("infoTg").innerHTML = "Dans Telegram, appuyez sur <b>DÉMARRER</b> (Start), puis revenez ici et appuyez sur « vérifier ».";
+      window.open(r.lien, "_blank");
+    }, function (e) { b.disabled = false; $("infoTg").textContent = "⛔ " + e.message; });
+  };
+  if ($("btnTgV")) $("btnTgV").onclick = function () { verifierTg(true); };
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && TGV.attente && $("vueReglages") && $("vueReglages").style.display !== "none") verifierTg(true); });
   function chargerFirebase() {
     return Promise.all([import(FIREBASE_SDK + "firebase-app.js"), import(FIREBASE_SDK + "firebase-messaging.js")]).then(function (m) { return { app: m[0], msg: m[1] }; });
   }
   // Jeton de l'appareil (Firebase) → enregistré au serveur pour l'agent connecté.
   function activerNotifications(test) {
+    if (natif()) return activerNotifNatif(test);
     var cfg = S.formulaires && S.formulaires.notif;
     if (!cfg || !S.agent) return Promise.reject(new Error("configuration ou agent manquant"));
     // Chaque étape signale la sienne en cas d'échec (diagnostic : téléchargement, Firebase, serveur).
@@ -3271,6 +3350,11 @@
   }
   // Au démarrage (une fois par jour) : jeton rafraîchi / rattaché à l'agent connecté.
   function verifierNotifications() {
+    if (natif()) {   // app Android : jeton natif rafraîchi une fois par jour (ou au changement d'agent)
+      if (!S.agent || !navigator.onLine || !PN()) return;
+      lire("notif").then(function (n) { if (n && n.natif && n.agent === S.agent.nom && Date.now() - n.quand < 86400000) return; activerNotifNatif(false).catch(function () {}); });
+      return;
+    }
     if (!notifDispo() || Notification.permission !== "granted" || !S.agent || !(S.formulaires && S.formulaires.notif) || !navigator.onLine) return;
     lire("notif").then(function (n) {
       if (n && n.agent === S.agent.nom && Date.now() - n.quand < 86400000) return;
@@ -7933,7 +8017,7 @@
   $("btnMenu").onclick = function () { montrer("vueReglages"); };
   $("btnNotif").onclick = function () {
     var b = this; b.disabled = true; $("infoNotif").textContent = "⏳ Activation…";
-    activerNotifications(true).then(function () { majCarteNotif(); }, function (e) { $("infoNotif").textContent = "⛔ " + e.message; b.disabled = false; });
+    activerNotifications(true).then(function () { majCarteNotif(); majCarteTg(); }, function (e) { $("infoNotif").textContent = "⛔ " + e.message; b.disabled = false; });
   };
   $("choixAffichage").onchange = function () { S.affichage = this.value; ecrire("affichage", S.affichage); majClassePC(); $("infoAffichage").textContent = "Affichage actuel : " + (modePC() ? "PC / tablette" : "Téléphone"); };
   $("annulerScan").onclick = function () { montrer("vueAccueil"); };
