@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-23 SF";
+  var VERSION_APP = "2026-12-24 SN";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -874,7 +874,9 @@
     var bandeau = "<div style='margin-top:8px;padding:8px 10px;border-radius:10px;font-size:13px;background:" + (document.body.classList.contains("clair") ? (nAtt ? "#fff4e0" : "#f1ede7") : (nAtt ? "#3a2f1a" : "#2a2826")) + "'>" +
       (nAtt ? "⏳ <b>" + nAtt + " déclaration(s) de ce lot en attente d'envoi</b> : déjà prises en compte ci-dessous, pas encore dans l'avancement.<br>" : "") +
       "Avancement : données du " + dateCourte(S.donnees.genere) + "</div>";
-    var options = lot.etapes.map(function (n) { return "<option value=\"" + esc(n) + "\">" + esc(n) + "</option>"; }).join("") || "<option value=''>—</option>";
+    var selFait = false;   // étape proposée par défaut : la première pas encore soldée
+    var options = lot.etapes.map(function (n) { var fini = !!(ctx.etats[n] && ctx.etats[n].soldee), sel = !fini && !selFait; if (sel) selFait = true;
+      return "<option value=\"" + esc(n) + "\"" + (sel ? " selected" : "") + ">" + (fini ? "✓ " : "") + esc(n) + "</option>"; }).join("") || "<option value=''>—</option>";
     var vals = {
       "@@BDC@@": esc(lot.bdc), "@@CLE@@": esc(lot.cle), "@@NIVEAU@@": esc(lot.niveau), "@@DESIG@@": esc(lot.designation),
       "@@QTE@@": esc(lot.quantite), "@@BANDEAU@@": bandeau, "@@RESUME@@": lot.resume || "", "@@OPTIONS@@": options,
