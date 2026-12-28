@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-24 SQ";
+  var VERSION_APP = "2026-12-28 SU";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3275,7 +3275,43 @@
     });
     P.addListener("pushNotificationActionPerformed", function (a) { ouvrirDepuisNotif((a && a.notification && a.notification.data) || {}); });
   })();
+  /* ---------- 🔄 Mise à jour de l'app Android (module natif MajApk ; version publiée : android-version.json, écrit par GitHub) ---------- */
+  var MAJA = { dispo: null, fait: false };
+  function MJ() { return natif() && window.Capacitor.Plugins ? window.Capacitor.Plugins.MajApk : null; }
+  function versionPubliee() {
+    return fetch("android-version.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("version publiée introuvable"); return r.json(); });
+  }
+  function verifierMajAndroid(manuel) {
+    var M = MJ(), i = $("infoMajAndroid");
+    if (!natif()) return Promise.resolve();
+    if (!M) { if (i) i.innerHTML = "Cette version de l'app ne sait pas encore se mettre à jour seule : installez une dernière fois <b>DuoCore.apk</b> depuis le site."; return Promise.resolve(); }
+    return Promise.all([M.version(), versionPubliee()]).then(function (r) {
+      var loc = r[0] || {}, pub = r[1] || {}, neuve = (+pub.versionCode || 0) > (+loc.code || 0);
+      MAJA.dispo = neuve ? pub : null;
+      if (i) i.innerHTML = neuve ? "🆕 Nouvelle version <b>" + esc(pub.versionName) + "</b> disponible (installée : " + esc(loc.nom || loc.code) + ")." : "✅ À jour : version " + esc(loc.nom || loc.code) + ".";
+      if ($("btnMajAndroid")) $("btnMajAndroid").textContent = neuve ? "Installer la mise à jour" : "Rechercher une mise à jour";
+      if (neuve && !manuel && !MAJA.fait) { MAJA.fait = true;
+        if (confirm("📱 Nouvelle version de l'app DuoCore (" + pub.versionName + ").\nL'installer maintenant ? (1 minute, vos données sont gardées)")) installerMajAndroid(); }
+      return neuve;
+    }, function (e) { if (i && manuel) i.textContent = "⛔ " + e.message; });
+  }
+  function installerMajAndroid() {
+    var M = MJ(), i = $("infoMajAndroid"), url = new URL((MAJA.dispo && MAJA.dispo.apk) || "DuoCore.apk", location.href).href + "?v=" + Date.now();
+    if (!M) return;
+    if (i) i.textContent = "⏳ Téléchargement de la mise à jour…";
+    M.installer({ url: url }).then(function (r) {
+      if (r && r.etat === "autorisation") { if (i) i.innerHTML = "Autorisez <b>DuoCore</b> à installer des applications (interrupteur), revenez, puis appuyez à nouveau sur « Installer la mise à jour »."; return; }
+      if (i) i.innerHTML = "⏳ Téléchargement en cours (voir la notification). Android va ensuite proposer <b>Mettre à jour</b> : appuyez dessus.";
+    }, function (e) { if (i) i.textContent = "⛔ " + ((e && e.message) || e); });
+  }
+  if (MJ()) try { MJ().addListener("majTelechargee", function (e) { var i = $("infoMajAndroid"); if (i) i.innerHTML = e && e.ok ? "✅ Téléchargée : appuyez sur <b>Mettre à jour</b> dans la fenêtre d'Android." : "⛔ Téléchargement échoué : vérifiez le réseau et réessayez."; }); } catch (eL) {}
+  if ($("btnMajAndroid")) $("btnMajAndroid").onclick = function () { if (MAJA.dispo) installerMajAndroid(); else verifierMajAndroid(true); };
+  function majCarteMajAndroid() { var c = $("carteMajAndroid"); if (!c) return; c.style.display = natif() ? "" : "none"; if (natif()) verifierMajAndroid(true); }
+  if (natif()) setTimeout(function () {   // au démarrage, au plus une fois toutes les 6 heures
+    lire("majAndroid").then(function (t) { if (t && Date.now() - t < 6 * 3600000) return; ecrire("majAndroid", Date.now()); verifierMajAndroid(false); });
+  }, 8000);
   function majCarteNotif() {
+    majCarteMajAndroid();
     if (natif()) return majCarteNotifNatif();
     var i = $("infoNotif"), b = $("btnNotif"); if (!i) return;
     var cfg = S.formulaires && S.formulaires.notif;
