@@ -30,6 +30,7 @@ jobs:
           npx cap add android
           mkdir -p assets && cp ../duocore-512.png assets/icon-only.png
           command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+          # Icône adaptative Android (Samsung, Pixel…) : sans ces 2 images, l'icône par défaut de Capacitor (X bleu) reste affichée
           convert ../duocore-512.png -resize 1024x1024 assets/icon-foreground.png
           convert -size 1024x1024 xc:'#1a1a2e' assets/icon-background.png
           npx capacitor-assets generate --android --iconBackgroundColor '#1a1a2e' --iconBackgroundColorDark '#1a1a2e' --splashBackgroundColor '#1a1a2e' --splashBackgroundColorDark '#1a1a2e'
@@ -43,10 +44,11 @@ jobs:
       - name: Publier DuoCore.apk sur le site
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk ../DuoCore.apk
+          echo "{\"versionCode\": ${GITHUB_RUN_NUMBER}, \"versionName\": \"1.0.${GITHUB_RUN_NUMBER}\", \"apk\": \"DuoCore.apk\"}" > ../android-version.json
           cd ..
           git config user.name "DuoCore Android"
           git config user.email "actions@github.com"
-          git add DuoCore.apk
+          git add DuoCore.apk android-version.json
           git commit -m "App Android 1.0.${GITHUB_RUN_NUMBER} [skip ci]" || echo "Rien de nouveau"
           git pull --rebase && git push
       - uses: actions/upload-artifact@v4
