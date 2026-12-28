@@ -17,7 +17,7 @@ else { console.error("⛔ Secret ANDROID_KEYSTORE_B64 manquant : lancez d'abord 
 // 3. Permissions + canal par défaut des notifications
 const mf = path.join(APP, "src", "main", "AndroidManifest.xml");
 let m = lire(mf);
-["android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS", "android.permission.VIBRATE", "android.permission.WAKE_LOCK"].forEach(function (p) {
+["android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS", "android.permission.VIBRATE", "android.permission.WAKE_LOCK", "android.permission.REQUEST_INSTALL_PACKAGES"].forEach(function (p) {
   if (m.indexOf(p) < 0) m = m.replace("</manifest>", '    <uses-permission android:name="' + p + '" />\n</manifest>');
 });
 if (m.indexOf("default_notification_channel_id") < 0)
@@ -39,6 +39,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(MajApkPlugin.class);   // 🔄 mise à jour de l'app depuis l'app (avant super.onCreate)
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel c = new NotificationChannel("alertes", "Alertes DuoCore", NotificationManager.IMPORTANCE_HIGH);
@@ -52,6 +53,88 @@ public class MainActivity extends BridgeActivity {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(c);
         }
+    }
+}
+`);
+
+// 4 bis. Module « MajApk » : version installée + téléchargement de la nouvelle version et ouverture de l'installateur Android
+ecrire(path.join(path.dirname(act), "MajApkPlugin.java"), `package ${pkg};
+
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+
+@CapacitorPlugin(name = "MajApk")
+public class MajApkPlugin extends Plugin {
+    @PluginMethod
+    public void version(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            JSObject r = new JSObject();
+            r.put("code", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+            r.put("nom", pi.versionName);
+            r.put("autorise", Build.VERSION.SDK_INT < 26 || ctx.getPackageManager().canRequestPackageInstalls());
+            call.resolve(r);
+        } catch (Exception e) { call.reject(e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void installer(PluginCall call) {
+        final String url = call.getString("url");
+        if (url == null || url.isEmpty()) { call.reject("Adresse de l'APK manquante"); return; }
+        final Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            JSObject r = new JSObject(); r.put("etat", "autorisation"); call.resolve(r); return;
+        }
+        File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        final File f = new File(dir, "DuoCore-maj.apk");
+        if (f.exists()) f.delete();
+        final DownloadManager dm = (DownloadManager) ctx.getSystemService(Context.DOWNLOAD_SERVICE);
+        DownloadManager.Request rq = new DownloadManager.Request(Uri.parse(url))
+            .setTitle("DuoCore : mise à jour")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            .setDestinationUri(Uri.fromFile(f))
+            .setMimeType("application/vnd.android.package-archive");
+        final long id = dm.enqueue(rq);
+        BroadcastReceiver br = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent it) {
+                if (it.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
+                try { c.unregisterReceiver(this); } catch (Exception e) {}
+                boolean ok = false;
+                Cursor cu = dm.query(new DownloadManager.Query().setFilterById(id));
+                if (cu != null) { if (cu.moveToFirst()) ok = cu.getInt(cu.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL; cu.close(); }
+                JSObject ev = new JSObject(); ev.put("ok", ok);
+                notifyListeners("majTelechargee", ev);
+                if (!ok) return;
+                Uri u = FileProvider.getUriForFile(c, c.getPackageName() + ".fileprovider", f);
+                Intent ins = new Intent(Intent.ACTION_VIEW);
+                ins.setDataAndType(u, "application/vnd.android.package-archive");
+                ins.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(ins);
+            }
+        };
+        IntentFilter flt = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(br, flt, Context.RECEIVER_EXPORTED); else ctx.registerReceiver(br, flt);
+        JSObject r = new JSObject(); r.put("etat", "telechargement"); call.resolve(r);
     }
 }
 `);
