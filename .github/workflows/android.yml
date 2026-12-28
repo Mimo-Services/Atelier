@@ -29,6 +29,9 @@ jobs:
           rm -rf android
           npx cap add android
           mkdir -p assets && cp ../duocore-512.png assets/icon-only.png
+          command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+          convert ../duocore-512.png -resize 1024x1024 assets/icon-foreground.png
+          convert -size 1024x1024 xc:'#1a1a2e' assets/icon-background.png
           npx capacitor-assets generate --android --iconBackgroundColor '#1a1a2e' --iconBackgroundColorDark '#1a1a2e' --splashBackgroundColor '#1a1a2e' --splashBackgroundColorDark '#1a1a2e'
           node scripts/preparer.js
           npx cap sync android
