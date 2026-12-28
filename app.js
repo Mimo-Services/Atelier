@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-24 SP";
+  var VERSION_APP = "2026-12-24 SQ";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -725,7 +725,7 @@
       b.onclick = function () { var r = rc[+b.getAttribute("data-i")]; ouvrirLot(r.bdc, r.cle); };
     });
     $("urlServeur").value = S.url || "";
-    majCarteNotif(); majCarteTg();
+    majCarteNotif();
     if ($("infoAffichage")) $("infoAffichage").textContent = "Affichage actuel : " + (modePC() ? "PC / tablette" : "Téléphone");
     $("infoVersion").textContent = "Application " + VERSION_APP + (d ? " · serveur " + d.version : "");
   }
@@ -3291,39 +3291,6 @@
       b.textContent = ok ? "Envoyer une notification de test" : "Activer sur cet appareil";
     });
   }
-  /* ---------- 📲 Alertes Telegram (doublon fiable des notifications) ---------- */
-  var TGV = { attente: false };
-  function majCarteTg() {
-    var i = $("infoTg"), b = $("btnTg"), v = $("btnTgV"); if (!i) return;
-    var tg = S.formulaires && S.formulaires.tg;
-    if (!S.agent) { i.textContent = "Connectez-vous d'abord (agent)."; b.disabled = true; v.style.display = "none"; return; }
-    if (!tg) { i.textContent = "Pas encore configurées sur le serveur (BASE › 📲 Configurer les alertes Telegram), ou ⟳ à faire."; b.disabled = true; v.style.display = "none"; return; }
-    b.disabled = false;
-    i.innerHTML = tg.lie ? "✅ Lié à Telegram (@" + esc(tg.bot) + ") : les alertes de " + esc(S.agent.nom) + " y arrivent aussi. Pour arrêter : envoyez /stop au bot." :
-      "Recevez aussi les alertes comme un message Telegram (@" + esc(tg.bot) + ") : elles arrivent même téléphone en veille. Telegram doit être installé.";
-    b.textContent = tg.lie ? "Envoyer une alerte de test" : "Lier Telegram";
-    v.style.display = TGV.attente && !tg.lie ? "" : "none";
-  }
-  function verifierTg(test) {
-    var i = $("infoTg"); i.textContent = "⏳ Vérification…";
-    return api({ api: "tgVerifier", test: !!test }).then(function (r) {
-      if (S.formulaires) { S.formulaires.tg = S.formulaires.tg || {}; S.formulaires.tg.lie = !!r.lie; ecrire("formulaires", S.formulaires); }
-      if (r.lie) TGV.attente = false;
-      majCarteTg(); i.textContent = (r.lie ? "✅ " : "⏳ ") + r.message;
-    }, function (e) { majCarteTg(); i.textContent = "⛔ " + e.message; });
-  }
-  if ($("btnTg")) $("btnTg").onclick = function () {
-    var tg = S.formulaires && S.formulaires.tg;
-    if (tg && tg.lie) { verifierTg(true); return; }
-    var b = this; b.disabled = true; $("infoTg").textContent = "⏳ Préparation du lien…";
-    api({ api: "tgLier" }).then(function (r) {
-      TGV.attente = true; b.disabled = false; majCarteTg();
-      $("infoTg").innerHTML = "Dans Telegram, appuyez sur <b>DÉMARRER</b> (Start), puis revenez ici et appuyez sur « vérifier ».";
-      window.open(r.lien, "_blank");
-    }, function (e) { b.disabled = false; $("infoTg").textContent = "⛔ " + e.message; });
-  };
-  if ($("btnTgV")) $("btnTgV").onclick = function () { verifierTg(true); };
-  document.addEventListener("visibilitychange", function () { if (!document.hidden && TGV.attente && $("vueReglages") && $("vueReglages").style.display !== "none") verifierTg(true); });
   function chargerFirebase() {
     return Promise.all([import(FIREBASE_SDK + "firebase-app.js"), import(FIREBASE_SDK + "firebase-messaging.js")]).then(function (m) { return { app: m[0], msg: m[1] }; });
   }
@@ -8017,7 +7984,7 @@
   $("btnMenu").onclick = function () { montrer("vueReglages"); };
   $("btnNotif").onclick = function () {
     var b = this; b.disabled = true; $("infoNotif").textContent = "⏳ Activation…";
-    activerNotifications(true).then(function () { majCarteNotif(); majCarteTg(); }, function (e) { $("infoNotif").textContent = "⛔ " + e.message; b.disabled = false; });
+    activerNotifications(true).then(function () { majCarteNotif(); }, function (e) { $("infoNotif").textContent = "⛔ " + e.message; b.disabled = false; });
   };
   $("choixAffichage").onchange = function () { S.affichage = this.value; ecrire("affichage", S.affichage); majClassePC(); $("infoAffichage").textContent = "Affichage actuel : " + (modePC() ? "PC / tablette" : "Téléphone"); };
   $("annulerScan").onclick = function () { montrer("vueAccueil"); };
