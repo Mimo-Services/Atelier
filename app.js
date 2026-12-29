@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-28 SU";
+  var VERSION_APP = "2026-12-29 SV";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3690,6 +3690,17 @@
   /* ---------- 🔧 Prestataires (ex. Ahmed, réparateur) : missions, rapports, comptes de fin de mission, paiements ---------- */
   var PRV = { fiche: "", form: "", prest: "" };
   function pmSolde(m) { return m.statut === "Clôturée" ? Math.round(((m.total || 0) - (m.paye || 0) - (m.enCours || 0)) * 100) / 100 : 0; }
+  function pmDeuxAxes(m) { return m.reali !== null && m.reali !== undefined; }
+  function pmResteP(m) { return Math.round(((m.honoraire || 0) - (m.payeP || 0) - (m.enCoursP || 0)) * 100) / 100; }
+  function pmResteC(m) { return Math.round(((m.reali || 0) - (m.payeC || 0) - (m.enCoursC || 0)) * 100) / 100; }
+  function prDe(R, nom) { return ((R.pr || {}).prestataires || []).filter(function (x) { return x.nom === nom; })[0] || null; }
+  function prCaisseHtml(p) {
+    var c = p && p.caisseCpt; if (!c) return "";
+    if (c.erreur) return "<div class='info'>💼 Caisse « " + esc(p.compteCaisse) + " » : ⛔ " + esc(c.erreur) + "</div>";
+    var ec = Math.round(((p.caisse || 0) - c.solde) * 100) / 100;
+    return "<div class='info'>💼 Caisse « " + esc(c.compte) + " » : solde <b style='color:" + (c.solde < 0 ? "#c62828" : "inherit") + "'>" + tnd(c.solde) + "</b> (fixe " + tnd(p.caisse) + ")" +
+      (c.total ? " · dépenses depuis la dernière clôture : " + tnd(c.total) : "") + (ec > 0.5 ? " · à réalimenter : <b>" + tnd(ec) + "</b>" : "") + "</div>";
+  }
   function prOuvReste(p) { return Math.round(((p.ouverture || 0) - (p.ouvPaye || 0) - (p.ouvEnCours || 0)) * 100) / 100; }
   function tnd(v) { return (+v || 0).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " TND"; }
   function pmAlertes(R) {
@@ -3724,7 +3735,7 @@
       return "<div class='carte pleine'><div class='ligne' style='justify-content:space-between'><h3 style='margin:0'>🔧 " + esc(p.nom) + "</h3>" + (du > 0.5 ? "<b style='flex:0;white-space:nowrap;color:#c62828'>dû " + tnd(du) + "</b>" : "<b style='flex:0;white-space:nowrap;color:#2e7d32'>à jour</b>") + "</div>" +
         "<div class='info'>" + esc(p.metier) + " · " + tnd(p.honoraire) + " par mission · caisse " + tnd(p.caisse) + " · " + p.duree + " j tous les " + p.periode + " j · bénéficiaire " + esc(p.societe) + (p.actif ? "" : " · inactif") + "</div>" +
         (p.ouverture ? "<div class='info'>Solde d'ouverture : " + tnd(p.ouverture) + (p.ouvPaye ? " · payé " + tnd(p.ouvPaye) : "") + (p.ouvEnCours ? " · en paiement " + tnd(p.ouvEnCours) : "") + "</div>" : "") +
-        (p.caisseRemise !== null && p.caisseRemise !== undefined ? "<div class='info'>💼 Caisse en sa possession (avance) : <b>" + tnd(p.caisseRemise) + "</b></div>" : "") +
+        (p.caisseCpt ? prCaisseHtml(p) : p.caisseRemise !== null && p.caisseRemise !== undefined ? "<div class='info'>💼 Caisse en sa possession (avance) : <b>" + tnd(p.caisseRemise) + "</b></div>" : "") +
         "<div class='info'>" + (proch ? "Prochaine mission : <b>" + jourFr(proch.du) + " → " + jourFr(proch.au) + "</b> (" + esc(proch.no) + ")" : "Aucune mission planifiée.") + "</div>" +
         "<div class='ligne' style='flex-wrap:wrap;gap:6px'><button class='bouton' data-pp='" + esc(p.nom) + "' style='width:auto;flex:0 0 auto'>➕ Planifier une mission</button>" +
           "<button class='bouton second' data-prl='" + esc(p.nom) + "' style='width:auto;flex:0 0 auto'>📄 Relevé</button>" +
@@ -3776,6 +3787,8 @@
       "<div><label>Actif</label><select id='pfA'><option value='oui'>Oui</option><option value='non'" + (p.actif ? "" : " selected") + ">Non</option></select></div></div>" +
       "<div class='carte' style='margin-top:8px'><b>Situation de départ (reprise)</b><div class='ligne'><div><label>Solde d'ouverture dû (TND)</label><input id='pfO' inputmode='decimal' value='" + (p.ouverture || "") + "' placeholder='ex. 4000'></div>" +
       "<div><label>Au</label><input id='pfOd' type='date' value='" + (p.ouvertureLe ? cbIso(p.ouvertureLe) : cbIso(Date.now())) + "'></div></div>" +
+      "<label>Compte de la caisse dans Base (ex. Caisse Ahmed)</label><input id='pfCc' list='pfCcL' value='" + esc(p.compteCaisse || "") + "' placeholder='vide = caisse suivie à la main'><datalist id='pfCcL'>" +
+        ((S.fin && S.fin.comptes) || []).filter(function (c) { return c.type === "Caisse"; }).map(function (c) { return "<option value='" + esc(c.nom) + "'>"; }).join("") + "</datalist>" +
       "<label>Caisse en sa possession (TND, avance de la société)</label><input id='pfCr' inputmode='decimal' value='" + (p.caisseRemise !== null && p.caisseRemise !== undefined ? p.caisseRemise : "") + "' placeholder='ex. 2000'>" +
       "<div class='info'>Le solde d'ouverture est ce qui lui est dû avant DuoCore (payable avec 💸). La caisse est l'argent de la société qu'il détient pour les pièces.</div></div>" +
       "<label>Commentaire</label><input id='pfCm' value='" + esc(p.com || "") + "'><div class='ligne'><button class='bouton' id='pfOk'>✅ Enregistrer</button><button class='bouton second' id='pfX'>Annuler</button></div></div>";
@@ -3783,7 +3796,7 @@
     $("pfOk").onclick = function () {
       var d = { ancien: p.nom || "", nom: $("pfN").value.trim(), metier: $("pfM").value.trim(), devise: "TND", honoraire: nbCom($("pfH").value), caisse: nbCom($("pfC").value), duree: nbCom($("pfD").value) || 10, periode: nbCom($("pfP").value) || 60,
         societe: $("pfS").value, actif: $("pfA").value === "oui", commentaire: $("pfCm").value.trim(),
-        ouverture: nbCom($("pfO").value), ouvertureLe: $("pfOd").value, caisseRemise: $("pfCr").value.trim() === "" ? "" : nbCom($("pfCr").value) };
+        ouverture: nbCom($("pfO").value), ouvertureLe: $("pfOd").value, caisseRemise: $("pfCr").value.trim() === "" ? "" : nbCom($("pfCr").value), compteCaisse: $("pfCc").value.trim() };
       if (!d.nom) { alert("⛔ Nom."); return; }
       PRV.form = ""; envoyerRH("pmPrest", d, "Prestataire " + d.nom);
     };
@@ -3806,51 +3819,81 @@
     function l(a, b) { return b ? "<tr><td>" + a + "</td><td class='v' style='white-space:normal'>" + b + "</td></tr>" : ""; }
     var h = "<div class='carte pleine'><div class='ligne' style='justify-content:space-between'><h3>🔧 " + esc(m.no) + " · " + esc(m.prestataire) + "</h3><button class='bouton second' id='pmF' style='width:auto;flex:0 0 auto'>✕</button></div>" +
       "<div style='font-weight:700'>" + esc(m.statut) + "</div><table>" + l("Arrivée", jourFr(m.du)) + l("Départ", jourFr(m.au)) +
-      (m.statut === "Clôturée" ? l("Honoraire", tnd(m.honoraire)) + l("Dépenses de caisse", tnd(m.depenses)) + l("Total dû", "<b>" + tnd(m.total) + "</b>") +
-        l("Payé", tnd(m.paye)) + (m.enCours ? l("En cours de paiement", tnd(m.enCours)) : "") + l("Reste", sol > 0.5 ? "<b style='color:#c62828'>" + tnd(sol) + "</b>" : "✅ soldé") : "") +
+      (m.statut === "Clôturée" && pmDeuxAxes(m) ?
+        "<tr><td colspan='2' style='padding-top:8px'><b>1 · Prestation</b></td></tr>" + l("Jours", m.jours ? m.jours + " j" : "") + l("Montant", tnd(m.honoraire)) + l("Payé", tnd(m.payeP)) + (m.enCoursP ? l("En cours de paiement", tnd(m.enCoursP)) : "") +
+          l("Reste", pmResteP(m) > 0.5 ? "<b style='color:#c62828'>" + tnd(pmResteP(m)) + "</b>" : "✅ soldée") +
+        "<tr><td colspan='2' style='padding-top:8px'><b>2 · Caisse</b></td></tr>" + l("Dépenses de la mission", tnd(m.depenses) + (m.parCat ? "<br><small>" + Object.keys(m.parCat).map(function (k) { return esc(k) + " : " + tnd(m.parCat[k]); }).join(" · ") + "</small>" : "")) +
+          (m.soldeCaisse !== null && m.soldeCaisse !== undefined ? l("Solde à la clôture", tnd(m.soldeCaisse)) : "") + l("Réalimentation", tnd(m.reali)) + l("Versé", tnd(m.payeC)) + (m.enCoursC ? l("En cours", tnd(m.enCoursC)) : "") +
+          l("Reste", pmResteC(m) > 0.5 ? "<b style='color:#c62828'>" + tnd(pmResteC(m)) + "</b>" : "✅ caisse reconstituée")
+      : m.statut === "Clôturée" ? l("Honoraire", tnd(m.honoraire)) + l("Dépenses de caisse", tnd(m.depenses)) + l("Total dû", "<b>" + tnd(m.total) + "</b>") +
+        l("Payé", tnd(m.paye)) + (m.enCours ? l("En cours de paiement", tnd(m.enCours)) : "") + l("Reste", sol > 0.5 ? "<b style='color:#c62828'>" + tnd(sol) + "</b>" : "✅ soldé")
+      : m.statut === "Planifiée" ? (function () { var pp = prDe(R, m.prestataire); return pp && pp.caisseCpt ? "<tr><td colspan='2'>" + prCaisseHtml(pp) + "</td></tr>" : ""; })() : "") +
       l("Paiements", (m.pay || []).map(function (p) { return "💸 " + esc(p.no) + " · " + esc(p.statut) + " · " + tnd(p.tnd) + " (" + gnf(p.montant) + " " + esc(p.devise) + ")"; }).join("<br>")) +
       l("Travaux réalisés", esc(m.travaux).replace(/\n/g, "<br>")) + l("Programme suivant", esc(m.programme).replace(/\n/g, "<br>")) + l("Prochaine mission", m.prochaine ? jourFr(m.prochaine) : "") + "</table>" +
       "<div class='info'>" + m.historique.map(function (k) { return dateCourte(k.q) + " · " + esc(k.a) + " · " + esc(k.act) + (k.c ? " — " + esc(k.c) : ""); }).join("<br>") + "</div></div>" +
       ((m.pieces || []).length ? htmlPieces(m, m.pieces, "📄 Rapport", "r", "pm") : "") + "<div class='carte pleine'>";
     if (m.statut === "Planifiée") h += "<button class='bouton' id='pmC'>📝 Clôturer : rapport et comptes</button><div class='ligne'><div><label>Arrivée</label><input id='pmD' type='date' value='" + cbIso(m.du) + "'></div><div><label>Départ</label><input id='pmA' type='date' value='" + cbIso(m.au) + "'></div></div>" +
       "<div class='ligne'><button class='bouton second' id='pmM'>✏️ Modifier les dates</button><button class='bouton second' id='pmX'>🗑️ Annuler la mission</button></div>";
-    if (m.statut === "Clôturée" && sol > 0.5 && R.finances !== false) h += "<button class='bouton' id='pmP'>💸 Préparer le paiement (" + tnd(sol) + ")</button>";
+    if (m.statut === "Clôturée" && R.finances !== false) {
+      if (pmDeuxAxes(m)) {
+        if (pmResteP(m) > 0.5) h += "<button class='bouton' id='pmP'>💸 Payer la prestation (" + tnd(pmResteP(m)) + ")</button>";
+        if (pmResteC(m) > 0.5) h += "<button class='bouton' id='pmPc'>💼 Réalimenter la caisse (" + tnd(pmResteC(m)) + ")</button>";
+      } else if (sol > 0.5) h += "<button class='bouton' id='pmP'>💸 Préparer le paiement (" + tnd(sol) + ")</button>";
+    }
     if (m.statut === "Clôturée" && dir) h += "<button class='bouton second' id='pmX'>🗑️ Annuler la mission</button>";
     C.innerHTML = h + "</div>";
     $("pmF").onclick = prRetour("");
     Array.prototype.forEach.call(C.querySelectorAll("[data-p^='r']"), function (b) { b.onclick = function () { voirPiece(m.no, m.pieces[+b.getAttribute("data-p").substring(1)], $("pvr"), "pmPiece"); }; });
     if ($("pmC")) $("pmC").onclick = function () { PRV.form = "clot"; afficherRH(); };
-    if ($("pmP")) $("pmP").onclick = function () { PRV.form = "pay"; afficherRH(); };
+    if ($("pmP")) $("pmP").onclick = function () { PRV.form = "pay"; PRV.axe = "P"; afficherRH(); };
+    if ($("pmPc")) $("pmPc").onclick = function () { PRV.form = "pay"; PRV.axe = "C"; afficherRH(); };
     if ($("pmM")) $("pmM").onclick = function () { envoyerRH("pmModifier", { no: m.no, version: m.version, du: $("pmD").value, au: $("pmA").value }, "Dates " + m.no, prRetour(m.no)); };
     if ($("pmX")) $("pmX").onclick = function () { var c = prompt("Annuler " + m.no + " : motif ?"); if (c === null) return; envoyerRH("pmAnnuler", { no: m.no, version: m.version, commentaire: c }, "Annulation " + m.no, prRetour("")); };
   }
   function formClotMission(C, R, m) {
-    var p = ((R.pr || {}).prestataires || []).filter(function (x) { return x.nom === m.prestataire; })[0] || { honoraire: m.honoraire, caisse: 0, periode: 60 };
+    var p = prDe(R, m.prestataire) || { honoraire: m.honoraire, caisse: 0, periode: 60, duree: 10 }, cpt = p.caisseCpt && !p.caisseCpt.erreur ? p.caisseCpt : null;
+    var tarif = (p.duree || 10) > 0 ? Math.round((m.honoraire || p.honoraire) / (p.duree || 10) * 100) / 100 : 0;
     C.innerHTML = "<div class='carte pleine'><h3>📝 Fin de mission " + esc(m.no) + " · " + esc(m.prestataire) + "</h3>" +
       "<div class='ligne'><div><label>Arrivée</label><input id='fcD' type='date' value='" + cbIso(m.du) + "'></div><div><label>Départ</label><input id='fcA' type='date' value='" + cbIso(m.au) + "'></div></div>" +
       "<label>Travaux réalisés (rapport)</label><textarea id='fcT' rows='5'></textarea><label>Programme de la prochaine mission</label><textarea id='fcP' rows='3'></textarea>" +
       "<label>Date de la prochaine mission (arrivée)</label><input id='fcN' type='date' value='" + cbIso(m.du + (p.periode || 60) * 86400000) + "'>" +
-      "<div class='ligne'><div><label>Honoraire (TND)</label><input id='fcH' inputmode='decimal' value='" + (m.honoraire || p.honoraire) + "'></div><div><label>Dépenses de la caisse (TND, montant global)</label><input id='fcE' inputmode='decimal' placeholder='0'></div></div>" +
+      "<div class='carte' style='margin-top:8px'><b>1 · Prestation</b><div class='info'>Base : " + tnd(m.honoraire || p.honoraire) + " pour " + (p.duree || 10) + " jours, soit " + tnd(tarif) + " par jour.</div>" +
+        "<div class='ligne'><div><label>Jours effectués</label><input id='fcJ' inputmode='numeric' value='" + (p.duree || 10) + "'></div><div><label>Montant de la prestation (TND, modifiable)</label><input id='fcH' inputmode='decimal'></div></div></div>" +
+      "<div class='carte' style='margin-top:8px'><b>2 · Caisse</b>" + (cpt ?
+        "<div class='info'>Compte « " + esc(cpt.compte) + " » · caisse fixe " + tnd(p.caisse) + " · solde actuel <b>" + tnd(cpt.solde) + "</b></div>" +
+        (cpt.depenses.length ? "<table style='width:100%;font-size:12px'>" + cpt.depenses.map(function (x) { return "<tr style='border-top:1px solid var(--bord)'><td>" + jourFr(x.d) + "</td><td>" + esc(x.lib) + "</td><td>" + esc(x.cat) + "</td><td style='text-align:right'>" + tnd(x.m) + "</td></tr>"; }).join("") + "</table>" +
+          "<div class='info'>" + Object.keys(cpt.parCat).map(function (k) { return esc(k) + " : " + tnd(cpt.parCat[k]); }).join(" · ") + "</div>" : "<div class='info'>⚠️ Aucune dépense saisie sur ce compte depuis la dernière clôture : saisissez-les d'abord (Finances › Dépense de caisse / Paiement RH, source « " + esc(cpt.compte) + " »).</div>") +
+        "<div class='info'>Dépenses : <b>" + tnd(cpt.total) + "</b> · réalimentation pour revenir à " + tnd(p.caisse) + " : <b>" + tnd(Math.max(0, (p.caisse || 0) - cpt.solde)) + "</b></div>"
+        : "<label>Dépenses de la caisse (TND, montant global)</label><input id='fcE' inputmode='decimal' placeholder='0'><div class='info'>Astuce : indiquez dans ✏️ Fiche le compte de la caisse dans Base (ex. Caisse Ahmed) pour suivre chaque dépense.</div>") + "</div>" +
       "<div class='carte' id='fcR' style='margin-top:8px'></div>" + champFichiers("fcF").replace("Photos / PDF", "📄 Rapport signé, reçus (photo ou PDF, facultatif)") +
       "<div class='ligne'><button class='bouton' id='fcOk'>✅ Clôturer la mission</button><button class='bouton second' id='fcX'>Annuler</button></div></div>";
     lierFichiers("fcF");
-    function maj() { var h = nbCom($("fcH").value), e = nbCom($("fcE").value);
-      $("fcR").innerHTML = "À payer : honoraire " + tnd(h) + " + dépenses " + tnd(e) + " = <b>" + tnd(h + e) + "</b><br><small>La caisse revient à " + tnd(p.caisse) + " (les dépenses sont remboursées). Ex. 2 500 dépensés → 2 500 remboursés.</small>"; }
-    $("fcH").oninput = maj; $("fcE").oninput = maj; maj();
+    var honMain = false;
+    function reali() { return cpt ? Math.max(0, Math.round(((p.caisse || 0) - cpt.solde) * 100) / 100) : nbCom($("fcE").value); }
+    function maj() {
+      if (!honMain) $("fcH").value = Math.round(nbCom($("fcJ").value) * tarif * 100) / 100;
+      var h = nbCom($("fcH").value), r = reali();
+      $("fcR").innerHTML = "À verser : <b>prestation " + tnd(h) + "</b> + <b>réalimentation de la caisse " + tnd(r) + "</b> (deux paiements séparés)" + (cpt ? "<br><small>Après réalimentation, la caisse revient à " + tnd(p.caisse) + ".</small>" : "");
+    }
+    $("fcJ").oninput = maj; $("fcH").oninput = function () { honMain = true; maj(); }; if ($("fcE")) $("fcE").oninput = maj;
+    $("fcD").onchange = $("fcA").onchange = function () { var a = $("fcD").value, b = $("fcA").value; if (a && b && !$("fcJ").dataset.m) { $("fcJ").value = Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000) + 1; maj(); } };
+    $("fcJ").addEventListener("input", function () { $("fcJ").dataset.m = "1"; });
+    maj();
     $("fcX").onclick = prRetour(m.no);
     $("fcOk").onclick = function () {
       if (!$("fcT").value.trim()) { alert("⛔ Indiquez les travaux réalisés."); return; }
-      var tot = nbCom($("fcH").value) + nbCom($("fcE").value);
-      if (!confirm("Clôturer " + m.no + " : " + tnd(tot) + " à payer ?" + ($("fcN").value ? "\nLa prochaine mission sera planifiée à partir du " + $("fcN").value.split("-").reverse().join("/") + "." : ""))) return;
-      envoyerRH("pmCloturer", { no: m.no, version: m.version, du: $("fcD").value, au: $("fcA").value, travaux: $("fcT").value, programme: $("fcP").value, prochaine: $("fcN").value,
-        honoraire: $("fcH").value, depenses: $("fcE").value || "0", fichiers: FICH.fcF || [] }, "Fin de mission " + m.no, function (r) {
+      var h = nbCom($("fcH").value), r = reali();
+      if (!confirm("Clôturer " + m.no + " ?\n• Prestation : " + $("fcJ").value + " j = " + tnd(h) + "\n• Réalimentation de la caisse : " + tnd(r) + ($("fcN").value ? "\nLa prochaine mission sera planifiée à partir du " + $("fcN").value.split("-").reverse().join("/") + "." : ""))) return;
+      envoyerRH("pmCloturer", { no: m.no, version: m.version, du: $("fcD").value, au: $("fcA").value, jours: $("fcJ").value, travaux: $("fcT").value, programme: $("fcP").value, prochaine: $("fcN").value,
+        honoraire: $("fcH").value, depenses: $("fcE") ? ($("fcE").value || "0") : "0", fichiers: FICH.fcF || [] }, "Fin de mission " + m.no, function (r2) {
         PRV.form = ""; PRV.fiche = m.no; afficherRH();
-        if (r && r.ok && !r.enAttente && confirm("Préparer le paiement maintenant ?")) { PRV.form = "pay"; afficherRH(); }
       });
     };
   }
   function formPayMission(C, R, m) {
-    var sol = m.ouv ? m.sol : pmSolde(m);
+    var axe = !m.ouv && pmDeuxAxes(m) ? (PRV.axe || "P") : "", pc = prDe(R, m.prestataire);
+    var sol = m.ouv ? m.sol : axe === "P" ? pmResteP(m) : axe === "C" ? pmResteC(m) : pmSolde(m);
+    if (axe === "C") { formPayCaisse(C, R, m, sol, pc); return; }
     C.innerHTML = "<div class='carte pleine'><h3>💸 Paiement " + (m.ouv ? "du solde d'ouverture" : esc(m.no)) + " · " + esc(m.prestataire) + "</h3>" +
       "<label>Montant à régler (TND)</label><input id='fpT' inputmode='decimal' value='" + sol + "'>" +
       "<div class='ligne'><div><label>Payé en</label><select id='fpDv'><option>USD</option><option>EURO</option><option>TND</option></select></div><div><label>Taux : 1 <span id='fpDvL'>USD</span> = … TND</label><input id='fpTx' inputmode='decimal'></div></div>" +
@@ -3863,12 +3906,38 @@
     $("fpX").onclick = prRetour(m.ouv ? "" : m.no);
     $("fpOk").onclick = function () {
       var k = calc(); if (!(k.t > 0) || !(k.mt > 0)) { alert("⛔ Montant et taux."); return; }
-      var objet = (m.ouv ? "Solde d'ouverture (prestation impayée) · " + m.prestataire + (k.t < sol - 0.5 ? " : acompte" : "") : "Mission " + m.no + " · " + m.prestataire + " : " + (k.t >= sol - 0.5 ? "honoraire " + tnd(m.honoraire) + " + caisse " + tnd(m.depenses) : "acompte")) +
+      var objet = (m.ouv ? "Solde d'ouverture (prestation impayée) · " + m.prestataire + (k.t < sol - 0.5 ? " : acompte" : "") : "Mission " + m.no + " · " + m.prestataire + " : " + (axe === "P" ? "prestation " + (m.jours ? m.jours + " j" : "") + (k.t < sol - 0.5 ? " (acompte)" : "") : k.t >= sol - 0.5 ? "honoraire " + tnd(m.honoraire) + " + caisse " + tnd(m.depenses) : "acompte")) +
         " (taux 1 " + k.dv + " = " + k.tx + " TND) [" + m.no + "|" + k.t + " TND]";
       var ouvrir = function () {
         PRV.form = ""; PRV.fiche = m.ouv ? "" : m.no;
         formulaireFin($("fpMo") && $("fpMo").value === "esp" ? { type: "Dépense de caisse", categorie: "Prestation", objet: objet, montant: k.mt, devise: k.dv }
           : { type: "Mouvement de trésorerie", op: "Virement", categorie: "Prestation", objet: objet, montant: k.mt, devise: k.dv, beneficiaire: m.prestataire });
+      };
+      if (S.fin) { ouvrir(); return; }
+      rafraichirFin().then(function () { if (S.fin) ouvrir(); else alert("⛔ Finances indisponible."); }, function () { alert("⛔ Finances indisponible (réseau)."); });
+    };
+  }
+  /** 💼 Réalimentation de la caisse du prestataire : transfert vers son compte caisse (Base), montant reçu en TND. */
+  function formPayCaisse(C, R, m, sol, p) {
+    var cpt = p && p.compteCaisse;
+    C.innerHTML = "<div class='carte pleine'><h3>💼 Réalimenter la caisse · " + esc(m.prestataire) + " (" + esc(m.no) + ")</h3>" +
+      (cpt ? "" : "<div class='carte att'>⚠️ Aucun compte de caisse sur la fiche du prestataire : le versement sera une dépense (pas un transfert).</div>") +
+      "<label>Montant à verser dans la caisse (TND)</label><input id='fpT' inputmode='decimal' value='" + sol + "'>" +
+      "<div class='ligne'><div><label>Payé en</label><select id='fpDv'><option>EURO</option><option>USD</option><option>TND</option></select></div><div><label>Taux : 1 <span id='fpDvL'>EURO</span> = … TND</label><input id='fpTx' inputmode='decimal'></div></div>" +
+      "<label>Depuis</label><select id='fpMo'><option value='caisse'>Une caisse (espèces remises)</option><option value='banque'>Un compte bancaire (virement / retrait)</option></select>" +
+      "<div class='carte' id='fpR' style='margin-top:8px'></div><button class='bouton' id='fpOk'>💼 Préparer la demande Finances</button><button class='bouton second' id='fpX'>Annuler</button>" +
+      "<div class='info'>Transfert vers « " + esc(cpt || "—") + " » : la caisse remonte de ce montant (en TND). Il est déduit du reste « caisse » de la mission une fois exécuté.</div></div>";
+    function calc() { var t = nbCom($("fpT").value), dv = $("fpDv").value, tx = dv === "TND" ? 1 : nbCom($("fpTx").value); $("fpDvL").textContent = dv; $("fpTx").disabled = dv === "TND";
+      var mt = tx > 0 ? Math.round(t / tx * 100) / 100 : 0; $("fpR").innerHTML = tx > 0 ? tnd(t) + " ÷ " + tx + " = <b>" + mt.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " " + dv + "</b>" : "Indiquez le taux de change."; return { t: t, dv: dv, tx: tx, mt: mt }; }
+    ["fpT", "fpTx"].forEach(function (id) { $(id).oninput = calc; }); $("fpDv").onchange = calc; calc();
+    $("fpX").onclick = prRetour(m.no);
+    $("fpOk").onclick = function () {
+      var k = calc(); if (!(k.t > 0) || !(k.mt > 0)) { alert("⛔ Montant et taux."); return; }
+      var objet = "Réalimentation caisse " + m.prestataire + " · mission " + m.no + (k.dv !== "TND" ? " (taux 1 " + k.dv + " = " + k.tx + " TND)" : "") + " [" + m.no + ":C|" + k.t + " TND]";
+      var ouvrir = function () {
+        PRV.form = ""; PRV.fiche = m.no;
+        formulaireFin(cpt ? { type: "Mouvement de trésorerie", op: $("fpMo").value === "caisse" ? "Transfert entre caisses" : "Retrait", categorie: "Alimentation", objet: objet, montant: k.mt, devise: k.dv, contrepartie: cpt, recu: k.dv !== "TND" ? k.t : "" }
+          : { type: "Dépense de caisse", categorie: "Prestation", objet: objet, montant: k.mt, devise: k.dv });
       };
       if (S.fin) { ouvrir(); return; }
       rafraichirFin().then(function () { if (S.fin) ouvrir(); else alert("⛔ Finances indisponible."); }, function () { alert("⛔ Finances indisponible (réseau)."); });
