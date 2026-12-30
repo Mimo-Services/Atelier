@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-30 SZ";
+  var VERSION_APP = "2026-12-30 TA";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -356,6 +356,7 @@
     else if (id === "rh") afficherRH();
     else if (id === "commercial") afficherCom();
     else if (id === "missions") afficherMis();
+    else if (id === "decharge") { afficherDecharge(); if (S.dch) rafraichirDch().then(function () { if ($("dhL")) afficherDecharge(); }).catch(function () {}); }
     else if (id === "treso") afficherTreso();
     else if (id === "stockval") afficherStockVal();
     else if (id === "magasins") afficherMagasins("");
@@ -680,6 +681,7 @@
       var nM = misNbBadge();
       tuile("missions", "🎯", "Missions", S.mis && S.mis.direction ? "Équipe, clôture" : "Mes missions", nM ? { badge: nM, bcls: "rouge", cls: "large" } : { cls: "large" });
     }
+    if (droitMis()) { var nD = dchNb(); tuile("decharge", "📦", "Décharger un BL", "Scan du BL signé par le client", nD ? { badge: nD, bcls: "orange", cls: "large" } : { cls: "large" }); }
     section("Appareil");
     if (!S.agent && S.url) tuile("connexion", "🔐", "Saisies", "Se connecter");
     var nAtt = S.file.length + S.aCorriger.length;   // seulement ce qui n'est pas passé : suspendus ⛔ + attente réseau
@@ -697,7 +699,7 @@
     if ($("btnConnexion")) $("btnConnexion").onclick = pageConnexion;
     if ($("btnDeconnexion")) $("btnDeconnexion").onclick = function () {
       if (S.file.some(function (x) { return x.type === "form"; }) && !confirm("Des saisies sont en attente d'envoi : elles partiront quand même. Changer d'agent ?")) return;
-      S.agent = null; S.formulaires = null; S.planif = null; S.fin = null; S.rh = null; S.com = null; S.mis = null; S.treso = null; S.stockv = null; ecrire("stockv", null); S.mag = null; ecrire("mag", null); S.rep = null; ecrire("rep", null); TRV.releves = {}; ecrire("treso", null); CTL.r = null; ecrire("ctrl", null); FOUR.liste = null; FOUR.fiches = {}; ecrire("four", null); ecrire("com", null); ecrire("mis", null); ecrire("agent", null); ecrire("formulaires", null); ecrire("planif", null); ecrire("fin", null); ecrire("rh", null); montrer("vueAccueil");
+      S.agent = null; S.formulaires = null; S.planif = null; S.fin = null; S.rh = null; S.com = null; S.mis = null; S.treso = null; S.stockv = null; ecrire("stockv", null); S.dch = null; ecrire("dch", null); S.mag = null; ecrire("mag", null); S.rep = null; ecrire("rep", null); TRV.releves = {}; ecrire("treso", null); CTL.r = null; ecrire("ctrl", null); FOUR.liste = null; FOUR.fiches = {}; ecrire("four", null); ecrire("com", null); ecrire("mis", null); ecrire("agent", null); ecrire("formulaires", null); ecrire("planif", null); ecrire("fin", null); ecrire("rh", null); montrer("vueAccueil");
     };
 
     var d = S.donnees;
@@ -4334,10 +4336,10 @@
       };
       $("cmQ").oninput = liste; $("cmClos").onchange = liste; liste();
     } else if (COMV.onglet === "bl") {
-      C.innerHTML = "<div class='carte'><input id='blQ' placeholder='Rechercher (client, projet, n°, référence)'><div class='ligne'><div><label>Du</label><input id='blDu' type='date'></div><div><label>Au</label><input id='blAu' type='date'></div></div></div><div id='cmL'></div>";
+      C.innerHTML = "<div class='carte'><input id='blQ' placeholder='Rechercher (client, projet, n°, référence)'><div class='ligne'><div><label>Du</label><input id='blDu' type='date'></div><div><label>Au</label><input id='blAu' type='date'></div></div><label style='font-weight:400'><input type='checkbox' id='blND' style='width:auto'> seulement les BL non déchargés (" + (K.bls || []).filter(blADecharger).length + ")</label></div><div id='cmL'></div>";
       var listeBL = function () {
         var q = $("blQ").value.trim().toLowerCase(), du = $("blDu").value ? new Date($("blDu").value + "T00:00:00").getTime() : 0, au = $("blAu").value ? new Date($("blAu").value + "T23:59:59").getTime() : 9e15;
-        var L = (K.bls || []).filter(function (b) { return b.date >= du && b.date <= au && (!q || [b.id, b.client, b.projet, b.reference, b.contrat, b.bdc].join(" ").toLowerCase().indexOf(q) >= 0); })
+        var nd = $("blND").checked, L = (K.bls || []).filter(function (b) { return (!nd || blADecharger(b)) && b.date >= du && b.date <= au && (!q || [b.id, b.client, b.projet, b.reference, b.contrat, b.bdc].join(" ").toLowerCase().indexOf(q) >= 0); })
           .sort(function (a, b) { return b.date - a.date; });
         var tot = {}; L.forEach(function (b) { tot[b.devise || "GNF"] = (tot[b.devise || "GNF"] || 0) + (+b.montant || 0); });
         var mois = "", h = "<div class='carte'><b>" + L.length + " BL</b>" + (Object.keys(tot).length ? " · " + Object.keys(tot).map(function (k) { return gnf(tot[k]) + " " + esc(k); }).join(" · ") : "") + "</div>";
@@ -4347,6 +4349,7 @@
           h += "<div class='carte'><div class='ligne' style='justify-content:space-between;align-items:flex-start'><div><b>📦 " + esc(b.id) + "</b><div class='info'>" + jourLib(b.date) + " · " + esc(b.client) + (b.projet ? " · " + esc(b.projet) : "") + "</div>" +
             "<div class='info'>" + (b.contrat ? "<span class='lien' data-ct='" + esc(b.contrat) + "' style='cursor:pointer'>" + esc(b.contrat) + "</span>" : "sans contrat") + (b.reference ? " · réf. " + esc(b.reference) : "") + (b.bdc ? " · BDC " + esc(b.bdc) : "") + "</div>" +
             (b.signePar ? "<div class='info'>✍️ signé par " + esc(b.signePar) + (b.signeLe ? " le " + jourLib(b.signeLe) : "") + "</div>" : "") +
+            htmlEtatBL(b) +
             "<div style='font-weight:700'>" + gnf(b.montant) + " " + esc(b.devise || "GNF") + "</div></div>" +
             (b.pdf ? "<button class='bouton second' data-pdf='" + esc(b.id) + "' style='flex:0;width:auto;padding:6px 12px'>📄 PDF</button>" : "<span class='info' style='flex:0;white-space:nowrap'>sans PDF</span>") + "</div></div>";
         });
@@ -4354,8 +4357,9 @@
         $("cmL").innerHTML = L.length ? h : "<p class='info' style='padding:0 4px'>Aucun BL.</p>";
         Array.prototype.forEach.call($("cmL").querySelectorAll("[data-pdf]"), function (el) { el.onclick = function () { ouvrirPdfCom(el.getAttribute("data-pdf")); }; });
         Array.prototype.forEach.call($("cmL").querySelectorAll("[data-ct]"), function (el) { el.onclick = function () { ficheContratCom(el.getAttribute("data-ct")); }; });
+        lierScansBL($("cmL"));
       };
-      $("blQ").oninput = listeBL; $("blDu").onchange = listeBL; $("blAu").onchange = listeBL; listeBL();
+      $("blND").onchange = listeBL; $("blQ").oninput = listeBL; $("blDu").onchange = listeBL; $("blAu").onchange = listeBL; listeBL();
     } else if (COMV.onglet === "factures") {
       var now = Date.now(), FL = { retard: "⏰ En retard", nonpayees: "À encaisser", toutes: "Toutes" };
       C.innerHTML = "<div class='carte'><div class='onglets'>" + Object.keys(FL).map(function (k) { return "<button data-fl='" + k + "' class='" + (COMV.filtre === k ? "actif" : "") + "' style='border-radius:10px;border-bottom:1px solid var(--bord)'>" + FL[k] + "</button>"; }).join("") + "</div></div><div id='cmL'></div>";
@@ -4442,7 +4446,7 @@
       BD.map(htmlBdcCom).join("") +
       "<div class='carte'><h3>🧾 Factures</h3></div>" + (F.map(htmlFacture).join("") || "<p class='info' style='padding:0 4px'>Aucune.</p>") +
       "<div class='carte'><h3>📦 Bons de livraison</h3>" + (BL.map(function (b) {
-        return "<div class='ligne' style='justify-content:space-between'><div class='info'><b>" + esc(b.id) + "</b> · " + jourLib(b.date) + " · " + gnf(b.montant) + (b.reference ? " · " + esc(b.reference) : "") + "</div>" +
+        return "<div class='ligne' style='justify-content:space-between'><div class='info'><b>" + esc(b.id) + "</b> · " + jourLib(b.date) + " · " + gnf(b.montant) + (b.reference ? " · " + esc(b.reference) : "") + htmlEtatBL(b) + "</div>" +
           (b.pdf ? "<button class='bouton second' data-pdf='" + esc(b.id) + "' style='flex:0;width:auto;padding:6px 10px'>📄</button>" : "") + "</div>";
       }).join("") || "<div class='info'>Aucun.</div>") + "</div>";
     $("vueListe").innerHTML = h; montrer("vueListe");
@@ -4451,6 +4455,7 @@
     lierBdcCom(function () { ficheContratCom(id); });
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-fa]"), function (el) { el.onclick = function () { ficheFactureCom(el.getAttribute("data-fa")); }; });
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-pdf]"), function (el) { el.onclick = function () { ouvrirPdfCom(el.getAttribute("data-pdf")); }; });
+    lierScansBL($("vueListe"));
   }
   // Deux factures peuvent porter le même n° (ex. 02/SGG/ENTETES/2026) : clé = n° + date.
   function cleFac(f) { return f.id + "|" + f.date; }
@@ -4722,6 +4727,8 @@
       if (!L.length) { $("dcM").textContent = "⛔ Au moins une ligne avec une quantité."; return; }
       if (fact && L.some(function (l) { return !(l.pu > 0); })) { $("dcM").textContent = "⛔ Prix unitaire manquant sur une ligne."; return; }
       var net = calcRegime(L, regDoc(), soc()).net;
+      var nonD = fact ? (K.bls || []).filter(function (b) { return b.contrat === c.id && blADecharger(b); }) : [];
+      if (nonD.length && !confirm("⚠️ " + nonD.length + " BL de ce contrat ne sont pas encore déchargés :\n" + nonD.slice(0, 6).map(function (b) { return "• " + b.id + " (" + jourLib(b.date) + ")"; }).join("\n") + "\n\nFacturer quand même ?")) return;
       if (!confirm((fact ? "Émettre la facture" : "Émettre le BL") + " · " + c.client + " · " + L.length + " ligne(s)" + (net ? " · net à payer " + gnf(net) + " " + c.devise + (fact ? " (" + regDoc() + ")" : "") : "") + " ?\nLe n° est attribué par le serveur (réseau nécessaire pour le PDF).")) return;
       var d = { contrat: c.id, bdc: $("dcB").value, lignes: L.map(function (l) { return { designation: String(l.designation).trim(), abr: l.abr || "", qte: l.qte, pu: l.pu || 0 }; }),
         date: $("dcD").value, echeance: fact && $("dcEd").value === "Date" ? $("dcE").value : "", duree: fact && $("dcEd").value !== "Délai habituel" ? $("dcEd").value : "", reference: $("dcR").value.trim(), devise: c.devise || "GNF", regime: fact ? regDoc() : "", afficherCompte: !!(fact && $("dcCpt") && $("dcCpt").checked) };
@@ -4975,6 +4982,81 @@
     }).sort(function (a, b) { return (misOuv(b) - misOuv(a)) || (a.echeance || 9e15) - (b.echeance || 9e15) || ((a.prio === "Haute") ? -1 : 1); });
     C.innerHTML = L.map(htmlMis).join("") || "<p class='info' style='padding:0 4px'>Aucune mission ici.</p>";
     Array.prototype.forEach.call(C.querySelectorAll("[data-mi]"), function (el) { el.onclick = function () { ficheMis(el.getAttribute("data-mi")); }; });
+  }
+  // 📦 Décharge des BL : tout opérateur scanne le BL signé par le client (clôture du BL)
+  var DCHV = { q: "" };
+  function dchNb() { return ((S.dch && S.dch.liste) || []).filter(function (b) { return !b.decharge; }).length; }
+  function rafraichirDch() { return api({ api: "blDecharge" }).then(function (r) { r.recu = Date.now(); S.dch = r; ecrire("dch", r); return r; }); }
+  function afficherDecharge(id) {
+    $("titre").textContent = "Décharger un BL";
+    if (!S.dch) {
+      $("vueListe").innerHTML = "<div class='carte'><h3>📦 Décharger un BL</h3><p class='info'>⏳ Chargement des BL (réseau nécessaire)…</p></div>"; montrer("vueListe");
+      rafraichirDch().then(function () { afficherDecharge(id); }, function (e) { $("vueListe").innerHTML = "<div class='carte'><h3>📦 Décharger un BL</h3><p class='info'>⛔ " + esc(e.message) + "</p></div>"; });
+      return;
+    }
+    if (id) { var x = S.dch.liste.filter(function (b) { return b.id === id; })[0]; if (x) { formDecharge(x); return; } }
+    var envoi = S.file.filter(function (x) { return x.type === "com" && x.op === "decharger"; }), enCours = envoi.map(function (x) { return x.donnees.id; });
+    $("vueListe").innerHTML = "<div class='carte'><h3>📦 Décharger un BL</h3><div class='info'>Après la livraison, photographiez le BL signé et cacheté par le client : le BL est alors clôturé. Données du " + dateCourte(S.dch.recu || S.dch.genere) + ".</div>" +
+      "<input id='dhQ' placeholder='Rechercher (n° de BL, client, projet)' value='" + esc(DCHV.q) + "'></div>" + (envoi.length ? "<div class='carte att'>⏳ " + envoi.length + " décharge(s) en attente d'envoi.</div>" : "") + "<div id='dhL'></div>";
+    montrer("vueListe");
+    var liste = function () {
+      var q = DCHV.q = $("dhQ").value.trim().toLowerCase(), L = S.dch.liste.filter(function (b) { return !q || [b.id, b.client, b.projet, b.reference, b.contrat].join(" ").toLowerCase().indexOf(q) >= 0; });
+      var A = L.filter(function (b) { return !b.decharge; }).sort(function (a, b) { return a.edite - b.edite; }), F = L.filter(function (b) { return b.decharge; });
+      var carte = function (b) {
+        var ret = !b.decharge && b.jours >= (S.dch.delai || 3), att = enCours.indexOf(b.id) >= 0;
+        return "<div class='carte" + (att ? " att" : "") + "' data-dh='" + esc(b.id) + "' style='cursor:pointer" + (ret ? ";border-left:4px solid #c62828" : "") + (b.decharge ? ";opacity:.75" : "") + "'>" +
+          "<div class='ligne' style='justify-content:space-between'><b>📦 " + esc(b.id) + "</b><span style='flex:0;white-space:nowrap;font-size:13px;font-weight:700;color:" + (b.decharge ? "#2e7d32" : ret ? "#c62828" : "#e65100") + "'>" +
+          (att ? "⏳ envoi" : b.decharge ? "✅ déchargé" : ret ? "⏰ " + b.jours + " j" : "à décharger") + "</span></div>" +
+          "<div class='info'>" + esc(b.client) + (b.projet ? " · " + esc(b.projet) : "") + " · édité le " + jourLib(b.edite) + (b.par ? " par " + esc(b.par) : "") + "</div>" +
+          (b.decharge ? "<div class='info'>Reçu le " + jourLib(b.decharge.recu) + " · scanné par " + esc(b.decharge.par) + "</div>" : "") + "</div>";
+      };
+      $("dhL").innerHTML = "<h3 style='margin:12px 4px 6px'>À décharger (" + A.length + ")</h3>" + (A.map(carte).join("") || "<p class='info' style='padding:0 4px'>✅ Aucun BL en attente.</p>") +
+        (F.length ? "<h3 style='margin:14px 4px 6px'>Déchargés (30 derniers jours)</h3>" + F.sort(function (a, b) { return b.decharge.q - a.decharge.q; }).map(carte).join("") : "");
+      Array.prototype.forEach.call($("dhL").querySelectorAll("[data-dh]"), function (el) { el.onclick = function () { formDecharge(S.dch.liste.filter(function (b) { return b.id === el.getAttribute("data-dh"); })[0]); }; });
+    };
+    $("dhQ").oninput = liste; liste();
+  }
+  function formDecharge(b) {
+    $("titre").textContent = b.id;
+    var auj = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().substring(0, 10);
+    var h = "<div class='carte'><div class='ligne' style='justify-content:space-between'><h3 style='margin:0'>📦 " + esc(b.id) + "</h3><button class='bouton second' id='dhX' style='width:auto;flex:0 0 auto'>✕</button></div>" +
+      "<div class='info'>" + esc(b.client) + (b.projet ? " · " + esc(b.projet) : "") + "<br>Édité le " + jourLib(b.edite) + (b.par ? " par " + esc(b.par) : "") + (b.reference ? " · réf. " + esc(b.reference) : "") + (b.contrat ? "<br>" + esc(b.contrat) : "") + "</div>" +
+      (b.pdf && droitCom() ? "<button class='bouton second' id='dhPdf'>📄 Voir le BL édité</button>" : "") + "</div>";
+    if (b.decharge) h += "<div class='carte'><h3>✅ Déchargé</h3><div class='info'>Reçu par le client le <b>" + jourLib(b.decharge.recu) + "</b> · scanné par " + esc(b.decharge.par) + " le " + dateCourte(b.decharge.q) + "</div>" +
+      "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-top:6px'>" + b.decharge.fichiers.map(function (f, i) { return "<button class='bouton second' data-dp='" + i + "' style='width:auto;flex:0 0 auto'>" + (f.type === "pdf" ? "📄" : "🖼️") + " Scan " + (i + 1) + "</button>"; }).join("") + "</div><div id='dhPv'></div></div>";
+    else h += "<div class='carte'><h3>📷 Scan du BL déchargé</h3><div class='info'>Photographiez le BL <b>signé et cacheté par le client</b> (toutes les pages).</div>" +
+      "<label>Date de réception par le client</label><input id='dhD' type='date' value='" + auj + "' max='" + auj + "'>" + champFichiers("dhF") +
+      "<button class='bouton' id='dhOk' style='background:var(--vert)'>✅ Clôturer : BL déchargé</button><div class='info' id='dhM'></div></div>";
+    $("vueListe").innerHTML = h; montrer("vueListe"); window.scrollTo(0, 0);
+    $("dhX").onclick = function () { afficherDecharge(); };
+    if ($("dhPdf")) $("dhPdf").onclick = function () { ouvrirPdfCom(b.id); };
+    Array.prototype.forEach.call(document.querySelectorAll("[data-dp]"), function (el) { el.onclick = function () { voirPiece(b.id, b.decharge.fichiers[+el.getAttribute("data-dp")], $("dhPv"), "blDechPiece"); }; });
+    if (!$("dhOk")) return;
+    lierFichiers("dhF");
+    $("dhOk").onclick = function () {
+      var F = FICH.dhF || [];
+      if (!F.length) { $("dhM").textContent = "⛔ Prenez la photo du BL signé (📷 Photo)."; return; }
+      if (!$("dhD").value) { $("dhM").textContent = "⛔ Indiquez la date de réception."; return; }
+      if (!confirm("Clôturer " + b.id + " (" + b.client + ") : reçu le " + $("dhD").value.split("-").reverse().join("/") + " · " + F.length + " fichier(s) ?")) return;
+      var it = { type: "com", op: "decharger", jeton: nouveauJeton(), horodatage: Date.now(), agent: S.agent.nom, code: S.agent.code, donnees: { id: b.id, recu: $("dhD").value, fichiers: F.slice(0, 6) }, titre: "Décharge " + b.id, resume: "BL déchargé", essais: 0 };
+      soumettre(it).then(function (r) {
+        if (r && r.ok && !r.enAttente) { b.decharge = { recu: new Date($("dhD") ? $("dhD").value : Date.now()).getTime(), par: S.agent.nom, q: Date.now(), fichiers: [] }; alert("✅ " + r.titre + (r.message ? "\n" + r.message : "")); rafraichirDch().catch(function () {}).then(function () { afficherDecharge(); }); if (S.com) rafraichirCom().catch(function () {}); return; }
+        alert(((r && r.enAttente) ? "📥 " : "⛔ ") + ((r && r.titre) || "") + "\n" + ((r && r.message) || "")); afficherDecharge();
+      });
+    };
+  }
+  /** Commercial : état de décharge d'un BL (onglet BL, fiche contrat). */
+  function blADecharger(b) { var K = S.com || {}; return !b.decharge && b.duocore && b.date >= (K.dchDebut || 9e15); }
+  function htmlEtatBL(b) {
+    if (b.decharge) return "<div class='info' style='color:#2e7d32'>✅ déchargé · reçu le " + jourLib(b.decharge.recu) + " (" + esc(b.decharge.par) + ")" + (b.decharge.fichiers.length ? " <button class='lien' data-dsc='" + esc(b.id) + "'>🖼️ scan</button>" : "") + "</div>";
+    if (!blADecharger(b)) return "";
+    var j = Math.floor((Date.now() - b.date) / 864e5), ret = j >= ((S.com && S.com.dchDelai) || 3);
+    return "<div class='info' style='color:" + (ret ? "#c62828" : "#e65100") + ";font-weight:700'>" + (ret ? "⏰ non déchargé depuis " + j + " j" : "⏳ à décharger") + "</div>";
+  }
+  function lierScansBL(C, apres) {
+    Array.prototype.forEach.call(C.querySelectorAll("[data-dsc]"), function (el) { el.onclick = function (ev) { ev.stopPropagation();
+      var b = (S.com.bls || []).filter(function (x) { return x.id === el.getAttribute("data-dsc"); })[0]; if (!b) return;
+      var cible = document.createElement("div"); el.parentNode.parentNode.appendChild(cible); voirPiece(b.id, b.decharge.fichiers[0], cible, "blDechPiece"); }; });
   }
   // 🚜 Engins : relevés de compteur (photo) et échéances d'entretien
   var ENGV = { fiche: "" };
@@ -6382,6 +6464,7 @@
       else { montrer("vueAccueil"); if (d.id) panneauMajReussie({ de: "", attente: 0 }); }
       return true;
     }
+    if (d.vue === "decharge" && S.agent) { S.dch = null; afficherDecharge(d.id); return true; }
     if (d.vue === "finances" && droitFin()) {
       if (d.id && S.fin && S.fin.demandes.some(function (x) { return x.no === d.id; })) { afficherFinances(); ouvrirDemandeFin(d.id); return true; }
       afficherFinances(); return false;
@@ -8376,8 +8459,9 @@
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
 
-  Promise.all(["url", "donnees", "gabarit", "gv", "file", "envoyes", "aCorriger", "recents", "derniereSync", "agent", "formulaires", "planif", "planifLocal", "affichage", "fin", "rh", "com", "mis", "treso", "stockv", "journal"].map(lire)).then(function (v) {
+  Promise.all(["url", "donnees", "gabarit", "gv", "file", "envoyes", "aCorriger", "recents", "derniereSync", "agent", "formulaires", "planif", "planifLocal", "affichage", "fin", "rh", "com", "mis", "treso", "stockv", "journal", "dch"].map(lire)).then(function (v) {
     S.journal = v[20] || [];
+    S.dch = v[21] || null;
     S.treso = v[18] || null; S.stockv = v[19] || null;
     S.fin = v[14] || null; S.rh = v[15] || null; S.com = v[16] || null; S.mis = v[17] || null;
     S.agent = v[9] || null; S.formulaires = v[10] || null; S.planif = v[11] || null; S.planifLocal = v[12] || {}; S.affichage = v[13] || "auto";
