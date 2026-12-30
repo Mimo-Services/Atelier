@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-30 SX";
+  var VERSION_APP = "2026-12-30 SY";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3247,7 +3247,7 @@
         setTimeout(function () { if (NATJ) { NATJ = null; ko(new Error("aucun jeton reçu (services Google Play à jour ?)")); } }, 20000);
       });
     }).then(function (jeton) {
-      return api({ api: "notifEnregistrer", token: jeton, appareil: "App Android · " + ((navigator.userAgent.match(/Android [\d.]+/) || [""])[0]), natif: true, test: !!test, silencieux: !!silencieux }).then(function () {
+      return api({ api: "notifEnregistrer", token: jeton, libAppareil: "App Android · " + ((navigator.userAgent.match(/Android [\d.]+/) || [""])[0]), natif: true, test: !!test, silencieux: !!silencieux }).then(function () {
         return ecrire("notif", { jeton: jeton, agent: S.agent.nom, quand: Date.now(), natif: true });
       });
     });
@@ -3355,7 +3355,7 @@
       return etape("2/3 Jeton Firebase (googleapis.com)", essai(function () { return F.msg.getToken(F.msg.getMessaging(appF), { vapidKey: cfg.vapid, serviceWorkerRegistration: r[1] }); }, 2));
     }).then(function (jeton) {
       if (!jeton) throw new Error("2/3 Jeton Firebase : aucun jeton reçu");
-      return etape("3/3 Enregistrement au serveur", api({ api: "notifEnregistrer", token: jeton, appareil: (modePC() ? "PC/tablette · " : "Téléphone · ") + navigator.platform, test: !!test })).then(function () {
+      return etape("3/3 Enregistrement au serveur", api({ api: "notifEnregistrer", token: jeton, libAppareil: (modePC() ? "PC/tablette · " : "Téléphone · ") + navigator.platform, test: !!test })).then(function () {
         return ecrire("notif", { jeton: jeton, agent: S.agent.nom, quand: Date.now() });
       });
     });
