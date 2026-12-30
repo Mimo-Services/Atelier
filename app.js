@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-30 SW";
+  var VERSION_APP = "2026-12-30 SX";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -3235,7 +3235,7 @@
   function natif() { try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) { return false; } }
   function PN() { return natif() && window.Capacitor.Plugins ? window.Capacitor.Plugins.PushNotifications : null; }
   var NATJ = null;
-  function activerNotifNatif(test) {
+  function activerNotifNatif(test, silencieux) {
     var P = PN();
     if (!P) return Promise.reject(new Error("module de notifications absent : réinstallez l'app DuoCore à jour"));
     if (!S.agent) return Promise.reject(new Error("connectez-vous d'abord (agent)"));
@@ -3247,7 +3247,7 @@
         setTimeout(function () { if (NATJ) { NATJ = null; ko(new Error("aucun jeton reçu (services Google Play à jour ?)")); } }, 20000);
       });
     }).then(function (jeton) {
-      return api({ api: "notifEnregistrer", token: jeton, appareil: "App Android · " + ((navigator.userAgent.match(/Android [\d.]+/) || [""])[0]), natif: true, test: !!test }).then(function () {
+      return api({ api: "notifEnregistrer", token: jeton, appareil: "App Android · " + ((navigator.userAgent.match(/Android [\d.]+/) || [""])[0]), natif: true, test: !!test, silencieux: !!silencieux }).then(function () {
         return ecrire("notif", { jeton: jeton, agent: S.agent.nom, quand: Date.now(), natif: true });
       });
     });
@@ -3275,6 +3275,15 @@
     });
     P.addListener("pushNotificationActionPerformed", function (a) { ouvrirDepuisNotif((a && a.notification && a.notification.data) || {}); });
   })();
+  // Au démarrage : le jeton du téléphone est renvoyé au serveur (sans test). Android peut renouveler ce jeton
+  // (mise à jour de l'app, services Google) : sans ce renvoi, le serveur l'efface et plus rien n'arrive alors que l'app affiche « actives ».
+  if (natif() && PN()) setTimeout(function () {
+    if (!S.agent || !S.url || !navigator.onLine) return;
+    lire("notif").then(function (n) {
+      if (!n || !n.natif || n.agent !== S.agent.nom) return;
+      return PN().checkPermissions().then(function (r) { if (r.receive === "granted") return activerNotifNatif(false, true); });
+    }).catch(function () {});
+  }, 6000);
   /* ---------- 🔄 Mise à jour de l'app Android (module natif MajApk ; version publiée : android-version.json, écrit par GitHub) ---------- */
   var MAJA = { dispo: null, fait: false };
   function MJ() { return natif() && window.Capacitor.Plugins ? window.Capacitor.Plugins.MajApk : null; }
