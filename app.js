@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-30 SY";
+  var VERSION_APP = "2026-12-30 SZ";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -4308,7 +4308,7 @@
     var h = "<div class='carte'><h3>🤝 Commercial</h3><div class='info'>" + esc(K.agent) + (K.ecriture ? "" : " · lecture seule") + " · données du " + dateCourte(K.recu || K.genere) + "</div>" +
       (K.ecriture ? "<div class='ligne'><button class='bouton' id='cmDv'>📝 Devis</button><button class='bouton' id='cmBL'>📦 BL</button><button class='bouton' id='cmFa'>🧾 Facture</button></div>" +
         "<div class='ligne'><button class='bouton second' id='cmEnc'>💵 Encaissement</button><button class='bouton second' id='cmCt'>📄 Contrat</button><button class='bouton second' id='cmBdc'>🛒 BDC</button></div>" : "") +
-      "<div class='onglets' style='margin-top:10px'>" + [["contrats", "Contrats"], ["devis", "Devis"], ["factures", "Factures" + (nR ? " (⏰ " + nR + ")" : "")], ["clients", "Clients"], ["production", "BDC & production"]]
+      "<div class='onglets' style='margin-top:10px'>" + [["contrats", "Contrats"], ["devis", "Devis"], ["factures", "Factures" + (nR ? " (⏰ " + nR + ")" : "")], ["bl", "BL"], ["clients", "Clients"], ["production", "BDC & production"]]
         .map(function (o) { return "<button data-o='" + o[0] + "' class='" + (COMV.onglet === o[0] ? "actif" : "") + "' style='border-radius:10px;border-bottom:1px solid var(--bord)'>" + o[1] + "</button>"; }).join("") + "</div></div>" +
       (envoi ? "<div class='carte att'>⏳ " + envoi + " opération(s) commerciale(s) en attente d'envoi.</div>" : "") + htmlASigner() + "<div id='cmCorps'></div>";
     $("vueListe").innerHTML = h; montrer("vueListe");
@@ -4333,6 +4333,29 @@
         Array.prototype.forEach.call($("cmL").querySelectorAll("[data-ct]"), function (el) { el.onclick = function () { ficheContratCom(el.getAttribute("data-ct")); }; });
       };
       $("cmQ").oninput = liste; $("cmClos").onchange = liste; liste();
+    } else if (COMV.onglet === "bl") {
+      C.innerHTML = "<div class='carte'><input id='blQ' placeholder='Rechercher (client, projet, n°, référence)'><div class='ligne'><div><label>Du</label><input id='blDu' type='date'></div><div><label>Au</label><input id='blAu' type='date'></div></div></div><div id='cmL'></div>";
+      var listeBL = function () {
+        var q = $("blQ").value.trim().toLowerCase(), du = $("blDu").value ? new Date($("blDu").value + "T00:00:00").getTime() : 0, au = $("blAu").value ? new Date($("blAu").value + "T23:59:59").getTime() : 9e15;
+        var L = (K.bls || []).filter(function (b) { return b.date >= du && b.date <= au && (!q || [b.id, b.client, b.projet, b.reference, b.contrat, b.bdc].join(" ").toLowerCase().indexOf(q) >= 0); })
+          .sort(function (a, b) { return b.date - a.date; });
+        var tot = {}; L.forEach(function (b) { tot[b.devise || "GNF"] = (tot[b.devise || "GNF"] || 0) + (+b.montant || 0); });
+        var mois = "", h = "<div class='carte'><b>" + L.length + " BL</b>" + (Object.keys(tot).length ? " · " + Object.keys(tot).map(function (k) { return gnf(tot[k]) + " " + esc(k); }).join(" · ") : "") + "</div>";
+        L.slice(0, 300).forEach(function (b) {
+          var d = new Date(b.date), m = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"][d.getMonth()] + " " + d.getFullYear();
+          if (m !== mois) { mois = m; h += "<h3 style='margin:14px 4px 6px;text-transform:capitalize'>" + m + "</h3>"; }
+          h += "<div class='carte'><div class='ligne' style='justify-content:space-between;align-items:flex-start'><div><b>📦 " + esc(b.id) + "</b><div class='info'>" + jourLib(b.date) + " · " + esc(b.client) + (b.projet ? " · " + esc(b.projet) : "") + "</div>" +
+            "<div class='info'>" + (b.contrat ? "<span class='lien' data-ct='" + esc(b.contrat) + "' style='cursor:pointer'>" + esc(b.contrat) + "</span>" : "sans contrat") + (b.reference ? " · réf. " + esc(b.reference) : "") + (b.bdc ? " · BDC " + esc(b.bdc) : "") + "</div>" +
+            (b.signePar ? "<div class='info'>✍️ signé par " + esc(b.signePar) + (b.signeLe ? " le " + jourLib(b.signeLe) : "") + "</div>" : "") +
+            "<div style='font-weight:700'>" + gnf(b.montant) + " " + esc(b.devise || "GNF") + "</div></div>" +
+            (b.pdf ? "<button class='bouton second' data-pdf='" + esc(b.id) + "' style='flex:0;width:auto;padding:6px 12px'>📄 PDF</button>" : "<span class='info' style='flex:0;white-space:nowrap'>sans PDF</span>") + "</div></div>";
+        });
+        if (L.length > 300) h += "<p class='info'>… 300 premiers affichés : précisez la recherche.</p>";
+        $("cmL").innerHTML = L.length ? h : "<p class='info' style='padding:0 4px'>Aucun BL.</p>";
+        Array.prototype.forEach.call($("cmL").querySelectorAll("[data-pdf]"), function (el) { el.onclick = function () { ouvrirPdfCom(el.getAttribute("data-pdf")); }; });
+        Array.prototype.forEach.call($("cmL").querySelectorAll("[data-ct]"), function (el) { el.onclick = function () { ficheContratCom(el.getAttribute("data-ct")); }; });
+      };
+      $("blQ").oninput = listeBL; $("blDu").onchange = listeBL; $("blAu").onchange = listeBL; listeBL();
     } else if (COMV.onglet === "factures") {
       var now = Date.now(), FL = { retard: "⏰ En retard", nonpayees: "À encaisser", toutes: "Toutes" };
       C.innerHTML = "<div class='carte'><div class='onglets'>" + Object.keys(FL).map(function (k) { return "<button data-fl='" + k + "' class='" + (COMV.filtre === k ? "actif" : "") + "' style='border-radius:10px;border-bottom:1px solid var(--bord)'>" + FL[k] + "</button>"; }).join("") + "</div></div><div id='cmL'></div>";
