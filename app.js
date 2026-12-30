@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-29 SV";
+  var VERSION_APP = "2026-12-30 SW";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -4905,19 +4905,20 @@
       return;
     }
     if (id && M.missions.some(function (m) { return m.id === id; })) { ficheMis(id); return; }
-    var moi = M.agent, O = [["moi", "Mes missions"], ["donnees", "Confiées"]].concat(M.direction ? [["cloturer", "À clôturer (" + M.missions.filter(function (m) { return m.statut === "À clôturer"; }).length + ")"], ["equipe", "Équipe"]] : []);
+    var moi = M.agent, O = [["moi", "Mes missions"], ["donnees", "Confiées"]].concat(M.direction ? [["cloturer", "À clôturer (" + M.missions.filter(function (m) { return m.statut === "À clôturer"; }).length + ")"], ["equipe", "Équipe"]] : []).concat(M.enginsDroit && (M.engins || []).length ? [["engins", "🚜 Engins"]] : []);
     var envoi = S.file.filter(function (x) { return x.type === "mis"; }).length;
     var h = "<div class='carte'><h3>🎯 Missions</h3><div class='info'>" + esc(moi) + (M.direction ? " · clôture des missions" : "") + " · données du " + dateCourte(M.recu || M.genere) + "</div>" +
       "<button class='bouton' id='miNouv'>➕ Nouvelle mission</button><div class='onglets' style='margin-top:10px'>" +
       O.map(function (o) { return "<button data-o='" + o[0] + "' class='" + (MISV.onglet === o[0] ? "actif" : "") + "' style='border-radius:10px;border-bottom:1px solid var(--bord)'>" + o[1] + "</button>"; }).join("") + "</div>" +
-      (MISV.onglet !== "equipe" ? "<label style='font-weight:400'><input type='checkbox' id='miClos' style='width:auto'" + (MISV.clos ? " checked" : "") + "> afficher les missions closes</label>" : "") + "</div>" +
-      (envoi ? "<div class='carte att'>⏳ " + envoi + " opération(s) en attente d'envoi.</div>" : "") + calendrierMis(M) + "<div id='miL'></div>";
-    $("vueListe").innerHTML = h; montrer("vueListe"); lierCalendrierMis();
+      (MISV.onglet !== "equipe" && MISV.onglet !== "engins" ? "<label style='font-weight:400'><input type='checkbox' id='miClos' style='width:auto'" + (MISV.clos ? " checked" : "") + "> afficher les missions closes</label>" : "") + "</div>" +
+      (envoi ? "<div class='carte att'>⏳ " + envoi + " opération(s) en attente d'envoi.</div>" : "") + engAlertesHtml(M) + (MISV.onglet === "engins" ? "" : calendrierMis(M)) + "<div id='miL'></div>";
+    $("vueListe").innerHTML = h; montrer("vueListe"); if (MISV.onglet !== "engins") lierCalendrierMis(); lierEng($("vueListe"));
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-cj] ~ * [data-mi], .carte.pleine [data-mi]"), function (el) { el.onclick = function () { ficheMis(el.getAttribute("data-mi")); }; });
     $("miNouv").onclick = function () { formulaireMis(null); };
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-o]"), function (b) { b.onclick = function () { MISV.onglet = b.getAttribute("data-o"); afficherMis(); }; });
     if ($("miClos")) $("miClos").onchange = function () { MISV.clos = this.checked; afficherMis(); };
     var auj = misAuj(), C = $("miL");
+    if (MISV.onglet === "engins") { listeEngins(C, M); return; }
     if (MISV.onglet === "equipe") {
       var P = {};
       M.missions.filter(misOuv).forEach(function (m) { m.assignes.forEach(function (a) {
@@ -4943,6 +4944,110 @@
     C.innerHTML = L.map(htmlMis).join("") || "<p class='info' style='padding:0 4px'>Aucune mission ici.</p>";
     Array.prototype.forEach.call(C.querySelectorAll("[data-mi]"), function (el) { el.onclick = function () { ficheMis(el.getAttribute("data-mi")); }; });
   }
+  // 🚜 Engins : relevés de compteur (photo) et échéances d'entretien
+  var ENGV = { fiche: "" };
+  function engNb(v, u) { return (v === null || v === undefined) ? "—" : (+v).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + (u ? " " + u : ""); }
+  function engDeTitre(M, titre) {
+    var t = String(titre || "").match(/compteur\s*[—–-]\s*(.+)$/i); if (!t) return null;
+    var n = normEng(t[1]); return ((M && M.engins) || []).filter(function (e) { return normEng(e.nom) === n; })[0] || null;
+  }
+  function normEng(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim(); }
+  function engPastille(e) { return e.etat === "depasse" ? "🔴" : e.etat === "proche" ? "🟠" : e.etat === "ok" ? "🟢" : "⚪"; }
+  function engResume(e) {
+    var r = e.releve, u = e.unite;
+    return (r ? "Dernier relevé : <b>" + engNb(r.valeur, u) + "</b>" + (e.facteur !== 1 ? " (affiché " + engNb(r.affiche) + ")" : "") + " le " + jourLib(r.q) + " par " + esc(r.par) : "Aucun relevé") +
+      "<br>Dernier entretien : " + (e.dernier === null ? "<i>inconnu</i>" : engNb(e.dernier, u)) + " · tous les " + engNb(e.intervalle, u) +
+      (e.prochain !== null ? "<br>Prochain entretien : <b>" + engNb(e.prochain, u) + "</b>" + (e.reste !== null ? " · " + (e.reste <= 0 ? "<b style='color:#c62828'>dépassé de " + engNb(-e.reste, u) + "</b>" : "reste <b" + (e.etat === "proche" ? " style='color:#e65100'" : "") + ">" + engNb(e.reste, u) + "</b>") : "") : "");
+  }
+  function engAlertesHtml(M) {
+    var A = ((M && M.engins) || []).filter(function (e) { return e.etat === "proche" || e.etat === "depasse"; });
+    if (!A.length || !M.enginsDroit) return "";
+    return "<div class='carte' style='border-color:var(--cuivre)'><h3>🔧 Entretiens (" + A.length + ")</h3>" + A.map(function (e) {
+      return "<div data-eng='" + esc(e.nom) + "' style='cursor:pointer;margin:4px 0'>" + engPastille(e) + " <b>" + esc(e.nom) + "</b> : " +
+        (e.etat === "depasse" ? "dépassé de " + engNb(-e.reste, e.unite) : "dans " + engNb(e.reste, e.unite)) + " (à " + engNb(e.prochain, e.unite) + ")</div>"; }).join("") + "</div>";
+  }
+  function listeEngins(C, M) {
+    var E = M.engins || [];
+    C.innerHTML = E.map(function (e) {
+      return "<div class='carte' data-eng='" + esc(e.nom) + "' style='cursor:pointer" + (e.etat === "depasse" ? ";border-left:4px solid #c62828" : e.etat === "proche" ? ";border-left:4px solid #e65100" : "") + "'>" +
+        "<div class='ligne' style='justify-content:space-between'><b>" + engPastille(e) + " " + esc(e.nom) + "</b><span style='flex:0;white-space:nowrap' class='info'>" + esc(e.unite) + "</span></div>" +
+        "<div class='info'>" + engResume(e) + "</div></div>";
+    }).join("") || "<p class='info' style='padding:0 4px'>Aucun engin (onglet « Engins » de BASE).</p>";
+    lierEng(C);
+  }
+  function lierEng(C) { Array.prototype.forEach.call(C.querySelectorAll("[data-eng]"), function (el) { el.onclick = function () { ficheEngin(el.getAttribute("data-eng")); }; }); }
+  function ficheEngin(nom, form) {
+    var M = S.mis, e = ((M && M.engins) || []).filter(function (x) { return x.nom === nom; })[0];
+    if (!e) { afficherMis(); return; }
+    $("titre").textContent = e.nom; ENGV.fiche = nom;
+    var u = e.unite, dir = M.direction, h = "<div class='carte'><div class='ligne' style='justify-content:space-between'><h3 style='margin:0'>" + engPastille(e) + " " + esc(e.nom) + "</h3>" +
+      "<button class='bouton second' id='enX' style='width:auto;flex:0 0 auto'>✕</button></div><div class='info' style='margin-top:6px'>" + engResume(e) + "</div>" +
+      (e.facteur !== 1 ? "<div class='info'>Afficheur : 1 unité affichée = " + engNb(e.facteur) + " " + esc(u) + " (ex. 6362 affiché = " + engNb(6362 * e.facteur, u) + ").</div>" : "") +
+      (e.commentaire ? "<div class='info'>" + esc(e.commentaire) + "</div>" : "") + "</div>";
+    if (form === "ent") h += "<div class='carte'><h3>🔧 Entretien fait</h3><label>Compteur affiché au moment de l'entretien</label><input id='enA' inputmode='decimal' value='" + (e.releve ? e.releve.affiche : "") + "'><div class='info' id='enAv'></div>" +
+      "<label>Date</label><input id='enD' type='date' value='" + new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().substring(0, 10) + "'>" +
+      "<label>Travaux (vidange, filtres…)</label><input id='enC'><button class='bouton' id='enOk'>✅ Enregistrer l'entretien</button><button class='bouton second' id='enAn'>Annuler</button></div>";
+    else if (form === "par") h += "<div class='carte'><h3>⚙️ Paramètres</h3><div class='ligne'><div><label>Unité</label><select id='epU'><option" + (u === "km" ? " selected" : "") + ">km</option><option" + (u === "h" ? " selected" : "") + ">h</option></select></div>" +
+      "<div><label>Entretien tous les (" + esc(u) + ")</label><input id='epI' inputmode='decimal' value='" + e.intervalle + "'></div></div>" +
+      "<label>Facteur de l'afficheur (1 ; 0,1 si l'écran indique « 1/10h »)</label><input id='epF' inputmode='decimal' value='" + String(e.facteur).replace(".", ",") + "'>" +
+      "<label>Dernier entretien : chiffre affiché (vide = inchangé)</label><input id='epD' inputmode='decimal' placeholder='" + (e.dernier === null ? "inconnu" : engNb(e.dernier / e.facteur)) + "'>" +
+      "<label>Commentaire</label><input id='epC' value='" + esc(e.commentaire) + "'><label style='font-weight:400'><input type='checkbox' id='epAc' style='width:auto'" + (e.actif ? " checked" : "") + "> actif</label>" +
+      "<button class='bouton' id='epOk'>✅ Enregistrer</button><button class='bouton second' id='epAn'>Annuler</button></div>";
+    else if (M.enginsDroit) h += "<div class='carte'><div class='ligne'><button class='bouton' id='enE'>🔧 Entretien fait</button>" + (dir ? "<button class='bouton second' id='enP'>⚙️ Paramètres</button>" : "") + "</div></div>";
+    h += "<div class='carte'><h3>📷 Relevés</h3>" + (e.releves.length ? "<table style='width:100%;font-size:13px'><tr style='color:#888;text-align:left'><th>Date</th><th style='text-align:right'>Compteur</th><th>Par</th><th></th></tr>" + e.releves.map(function (r, i) {
+      return "<tr style='border-top:1px solid var(--bord)'><td>" + jourLib(r.q) + "</td><td style='text-align:right'>" + engNb(r.valeur, u) + (e.facteur !== 1 ? "<br><small class='info'>affiché " + engNb(r.affiche) + "</small>" : "") + "</td><td>" + esc(r.par) +
+        (r.commentaire ? "<br><small class='info'>" + esc(r.commentaire) + "</small>" : "") + "</td><td>" + (r.photo ? "<button class='lien' data-ph='" + i + "'>📷 voir</button>" : "") + "</td></tr>"; }).join("") + "</table>" : "<div class='info'>Aucun relevé.</div>") +
+      "<div id='enPh'></div></div>";
+    if (e.entretiens.length) h += "<div class='carte'><h3>🔧 Entretiens</h3>" + e.entretiens.slice().reverse().map(function (x) {
+      return "<div class='info'>" + jourLib(x.d || x.q) + " · " + engNb(x.valeur, u) + " · " + esc(x.a) + (x.c ? " — " + esc(x.c) : "") + "</div>"; }).join("") + "</div>";
+    $("vueListe").innerHTML = h; montrer("vueListe"); window.scrollTo(0, 0);
+    var retour = function () { ficheEngin(nom); };
+    var env = function (op, d, t) { d.engin = e.nom; envoyerMis(op, d, t, function () { ficheEngin(nom); }); };
+    $("enX").onclick = function () { ENGV.fiche = ""; MISV.onglet = "engins"; afficherMis(); };
+    Array.prototype.forEach.call(document.querySelectorAll("[data-ph]"), function (b) { b.onclick = function () { var r = e.releves[+b.getAttribute("data-ph")]; voirPiece(e.nom, { id: r.photo, type: "image", nom: e.nom + ".jpg" }, $("enPh"), "engPhoto"); }; });
+    if ($("enE")) $("enE").onclick = function () { ficheEngin(nom, "ent"); };
+    if ($("enP")) $("enP").onclick = function () { ficheEngin(nom, "par"); };
+    if ($("enAn")) $("enAn").onclick = retour; if ($("epAn")) $("epAn").onclick = retour;
+    if ($("enA")) { var av = function () { var a = nbCom($("enA").value); $("enAv").textContent = a > 0 && e.facteur !== 1 ? "= " + engNb(a * e.facteur, u) : ""; }; $("enA").oninput = av; av(); }
+    if ($("enOk")) $("enOk").onclick = function () {
+      var a = nbCom($("enA").value); if (!(a > 0)) { alert("⛔ Indiquez le chiffre du compteur."); return; }
+      if (!confirm("Entretien de " + e.nom + " à " + engNb(a * e.facteur, u) + " ?\nProchain entretien à " + engNb(a * e.facteur + e.intervalle, u) + ".")) return;
+      env("engEntretien", { affiche: a, date: $("enD").value, commentaire: $("enC").value.trim() }, "🔧 Entretien " + e.nom);
+    };
+    if ($("epOk")) $("epOk").onclick = function () {
+      env("engModifier", { unite: $("epU").value, intervalle: nbCom($("epI").value), facteur: nbCom($("epF").value), dernierAffiche: $("epD").value.trim() ? nbCom($("epD").value) : "",
+        commentaire: $("epC").value.trim(), actif: $("epAc").checked }, "⚙️ " + e.nom);
+    };
+  }
+  /** Carte « Relevé du compteur » dans une mission « Photo compteur — <engin> ». */
+  function engCarteMission(M, m, peut) {
+    var e = engDeTitre(M, m.titre); if (!e) return "";
+    var h = "<div class='carte' style='border-color:var(--cuivre)'><h3>📷 Relevé du compteur · " + esc(e.nom) + "</h3><div class='info'>" + engResume(e) + "</div>";
+    if (peut) h += "<label>Chiffre affiché au compteur" + (e.facteur !== 1 ? " (tel quel, ex. 6362)" : " (" + esc(e.unite) + ")") + "</label><input id='rlA' inputmode='decimal'><div class='info' id='rlV'></div>" +
+      champFichiers("rlF") + "<button class='bouton' id='rlOk'>📤 Envoyer le relevé</button>" +
+      "<div class='info'>La photo et le chiffre sont enregistrés ; la check-list est cochée et la mission passe « à clôturer ». Le commentaire ci-dessous est joint s'il est rempli.</div>";
+    return h + "<button class='lien' data-eng='" + esc(e.nom) + "'>🚜 Fiche de l'engin</button></div>";
+  }
+  function engLierMission(M, m, com, retour) {
+    var e = engDeTitre(M, m.titre); if (!e) return;
+    lierEng($("vueListe"));
+    if (!$("rlOk")) return;
+    lierFichiers("rlF");
+    $("rlA").oninput = function () {
+      var a = nbCom(this.value), v = a * e.facteur, t = [];
+      if (a > 0 && e.facteur !== 1) t.push("= " + engNb(v, e.unite));
+      if (a > 0 && e.prochain !== null) t.push(v >= e.prochain ? "🔴 entretien dépassé de " + engNb(v - e.prochain, e.unite) : "prochain entretien dans " + engNb(e.prochain - v, e.unite));
+      $("rlV").textContent = t.join(" · ");
+    };
+    $("rlOk").onclick = function () {
+      var a = nbCom($("rlA").value), F = FICH.rlF || [];
+      if (!(a > 0)) { alert("⛔ Indiquez le chiffre affiché au compteur."); return; }
+      if (!F.length && !M.direction) { alert("⛔ Prenez la photo du compteur (📷 Photo)."); return; }
+      var forcer = false;
+      if (e.releve && a * e.facteur < e.releve.valeur) { if (!confirm("⚠️ " + engNb(a * e.facteur, e.unite) + " est inférieur au dernier relevé (" + engNb(e.releve.valeur, e.unite) + ").\nEnvoyer quand même ?")) return; forcer = true; }
+      envoyerMis("releve", { id: m.id, affiche: a, fichiers: F.slice(0, 1), commentaire: com(), forcer: forcer }, "📷 Relevé " + e.nom, retour);
+    };
+  }
   function ficheMis(id) {
     var M = S.mis, m = M.missions.filter(function (x) { return x.id === id; })[0];
     if (!m) { afficherMis(); return; }
@@ -4953,6 +5058,7 @@
     if (m.liste.length) h += "<div class='carte'><h3>Check-list</h3>" + m.liste.map(function (i, k) {
       return "<label style='font-weight:400;display:flex;gap:8px;align-items:flex-start;margin:6px 0'><input type='checkbox' class='miCk' data-k='" + k + "' style='width:auto;margin-top:3px'" + (i.fait ? " checked" : "") + (ouv && (ass || cre || dir) && !att ? "" : " disabled") + ">" +
         "<span" + (i.fait ? " style='text-decoration:line-through;color:#888'" : "") + ">" + esc(i.t) + (i.fait ? " <small class='info'>(" + esc(i.par) + " " + jourLib(i.q) + ")</small>" : "") + "</span></label>"; }).join("") + "</div>";
+    h += engCarteMission(M, m, ouv && (ass || dir) && !att);
     if (ouv && !att) {
       h += "<div class='carte'><label>Commentaire</label><input id='miCom'>";
       if (ass) h += (m.statut !== "En cours" && m.statut !== "À clôturer" ? "<button class='bouton second' id='miCours'>▶ Je commence (en cours)</button>" : "") +
@@ -4964,6 +5070,7 @@
     $("vueListe").innerHTML = h; montrer("vueListe");
     function com() { return $("miCom") ? $("miCom").value.trim() : ""; }
     var retour = function () { ficheMis(m.id); };
+    engLierMission(M, m, com, retour);
     Array.prototype.forEach.call(document.querySelectorAll(".miCk"), function (c) {
       c.onchange = function () { var k = +c.getAttribute("data-k"); m.liste[k].fait = c.checked; envoyerMis("cocher", { id: m.id, index: k, fait: c.checked }, (c.checked ? "☑ " : "☐ ") + m.liste[k].t, retour); };
     });
