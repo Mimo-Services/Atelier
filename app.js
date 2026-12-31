@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-30 TA";
+  var VERSION_APP = "2026-12-31 TC";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -681,7 +681,6 @@
       var nM = misNbBadge();
       tuile("missions", "🎯", "Missions", S.mis && S.mis.direction ? "Équipe, clôture" : "Mes missions", nM ? { badge: nM, bcls: "rouge", cls: "large" } : { cls: "large" });
     }
-    if (droitMis()) { var nD = dchNb(); tuile("decharge", "📦", "Décharger un BL", "Scan du BL signé par le client", nD ? { badge: nD, bcls: "orange", cls: "large" } : { cls: "large" }); }
     section("Appareil");
     if (!S.agent && S.url) tuile("connexion", "🔐", "Saisies", "Se connecter");
     var nAtt = S.file.length + S.aCorriger.length;   // seulement ce qui n'est pas passé : suspendus ⛔ + attente réseau
@@ -3273,7 +3272,7 @@
     P.addListener("registrationError", function (e) { if (NATJ) { var x = NATJ; NATJ = null; x.ko(new Error((e && e.error) || "erreur d'inscription")); } });
     P.addListener("pushNotificationReceived", function (n) {   // app ouverte : bandeau dans l'app
       var d = n.data || {}; d.titre = d.titre || n.title; d.texte = d.texte || n.body;
-      clocheBandeau(d); setTimeout(majCloche, 800); synchroniser(true).catch(function () {});
+      clocheBandeau(d); setTimeout(function () { syncJournalNotif(); majCloche(); }, 2500); synchroniser(true).catch(function () {});
     });
     P.addListener("pushNotificationActionPerformed", function (a) { ouvrirDepuisNotif((a && a.notification && a.notification.data) || {}); });
   })();
@@ -4304,6 +4303,7 @@
       return;
     }
     if (id === "retards") { COMV.onglet = "factures"; COMV.filtre = "retard"; }
+    else if (id === "bl-nd") { COMV.onglet = "bl"; COMV.nd = true; }
     else if (id && K.factures.some(function (f) { return f.id === id; })) { ficheFactureCom(id); return; }
     else if (id && K.contrats.some(function (c) { return c.id === id; })) { ficheContratCom(id); return; }
     var nR = comRetards().length, envoi = S.file.filter(function (x) { return x.type === "com"; }).length;
@@ -4336,10 +4336,10 @@
       };
       $("cmQ").oninput = liste; $("cmClos").onchange = liste; liste();
     } else if (COMV.onglet === "bl") {
-      C.innerHTML = "<div class='carte'><input id='blQ' placeholder='Rechercher (client, projet, n°, référence)'><div class='ligne'><div><label>Du</label><input id='blDu' type='date'></div><div><label>Au</label><input id='blAu' type='date'></div></div><label style='font-weight:400'><input type='checkbox' id='blND' style='width:auto'> seulement les BL non déchargés (" + (K.bls || []).filter(blADecharger).length + ")</label></div><div id='cmL'></div>";
+      C.innerHTML = "<div class='carte'><input id='blQ' placeholder='Rechercher (client, projet, n°, référence)'><div class='ligne'><div><label>Du</label><input id='blDu' type='date'></div><div><label>Au</label><input id='blAu' type='date'></div></div><label style='font-weight:400'><input type='checkbox' id='blND' style='width:auto'" + (COMV.nd ? " checked" : "") + "> seulement les BL non déchargés (" + (K.bls || []).filter(blADecharger).length + ")</label></div><div id='cmL'></div>";
       var listeBL = function () {
         var q = $("blQ").value.trim().toLowerCase(), du = $("blDu").value ? new Date($("blDu").value + "T00:00:00").getTime() : 0, au = $("blAu").value ? new Date($("blAu").value + "T23:59:59").getTime() : 9e15;
-        var nd = $("blND").checked, L = (K.bls || []).filter(function (b) { return (!nd || blADecharger(b)) && b.date >= du && b.date <= au && (!q || [b.id, b.client, b.projet, b.reference, b.contrat, b.bdc].join(" ").toLowerCase().indexOf(q) >= 0); })
+        var nd = COMV.nd = $("blND").checked, L = (K.bls || []).filter(function (b) { return (!nd || blADecharger(b)) && b.date >= du && b.date <= au && (!q || [b.id, b.client, b.projet, b.reference, b.contrat, b.bdc].join(" ").toLowerCase().indexOf(q) >= 0); })
           .sort(function (a, b) { return b.date - a.date; });
         var tot = {}; L.forEach(function (b) { tot[b.devise || "GNF"] = (tot[b.devise || "GNF"] || 0) + (+b.montant || 0); });
         var mois = "", h = "<div class='carte'><b>" + L.length + " BL</b>" + (Object.keys(tot).length ? " · " + Object.keys(tot).map(function (k) { return gnf(tot[k]) + " " + esc(k); }).join(" · ") : "") + "</div>";
@@ -4349,15 +4349,16 @@
           h += "<div class='carte'><div class='ligne' style='justify-content:space-between;align-items:flex-start'><div><b>📦 " + esc(b.id) + "</b><div class='info'>" + jourLib(b.date) + " · " + esc(b.client) + (b.projet ? " · " + esc(b.projet) : "") + "</div>" +
             "<div class='info'>" + (b.contrat ? "<span class='lien' data-ct='" + esc(b.contrat) + "' style='cursor:pointer'>" + esc(b.contrat) + "</span>" : "sans contrat") + (b.reference ? " · réf. " + esc(b.reference) : "") + (b.bdc ? " · BDC " + esc(b.bdc) : "") + "</div>" +
             (b.signePar ? "<div class='info'>✍️ signé par " + esc(b.signePar) + (b.signeLe ? " le " + jourLib(b.signeLe) : "") + "</div>" : "") +
-            htmlEtatBL(b) +
+            htmlEtatBL(b, true) +
             "<div style='font-weight:700'>" + gnf(b.montant) + " " + esc(b.devise || "GNF") + "</div></div>" +
-            (b.pdf ? "<button class='bouton second' data-pdf='" + esc(b.id) + "' style='flex:0;width:auto;padding:6px 12px'>📄 PDF</button>" : "<span class='info' style='flex:0;white-space:nowrap'>sans PDF</span>") + "</div></div>";
+            "<div style='flex:0 0 auto;display:flex;flex-direction:column;gap:6px;align-items:stretch'>" + (b.pdf ? "<button class='bouton second' data-pdf='" + esc(b.id) + "' style='width:auto;padding:6px 12px;margin:0'>📄 PDF</button>" : "<span class='info' style='white-space:nowrap'>sans PDF</span>") +
+            (b.decharge ? "" : "<button class='bouton' data-dch='" + esc(b.id) + "' style='width:auto;padding:6px 12px;margin:0" + (blADecharger(b) ? "" : ";opacity:.8") + "'>📷 Décharge</button>") + "</div></div></div>";
         });
         if (L.length > 300) h += "<p class='info'>… 300 premiers affichés : précisez la recherche.</p>";
         $("cmL").innerHTML = L.length ? h : "<p class='info' style='padding:0 4px'>Aucun BL.</p>";
         Array.prototype.forEach.call($("cmL").querySelectorAll("[data-pdf]"), function (el) { el.onclick = function () { ouvrirPdfCom(el.getAttribute("data-pdf")); }; });
         Array.prototype.forEach.call($("cmL").querySelectorAll("[data-ct]"), function (el) { el.onclick = function () { ficheContratCom(el.getAttribute("data-ct")); }; });
-        lierScansBL($("cmL"));
+        lierScansBL($("cmL"), function () { afficherCom(); });
       };
       $("blND").onchange = listeBL; $("blQ").oninput = listeBL; $("blDu").onchange = listeBL; $("blAu").onchange = listeBL; listeBL();
     } else if (COMV.onglet === "factures") {
@@ -4455,7 +4456,7 @@
     lierBdcCom(function () { ficheContratCom(id); });
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-fa]"), function (el) { el.onclick = function () { ficheFactureCom(el.getAttribute("data-fa")); }; });
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-pdf]"), function (el) { el.onclick = function () { ouvrirPdfCom(el.getAttribute("data-pdf")); }; });
-    lierScansBL($("vueListe"));
+    lierScansBL($("vueListe"), function () { ficheContratCom(id); });
   }
   // Deux factures peuvent porter le même n° (ex. 02/SGG/ENTETES/2026) : clé = n° + date.
   function cleFac(f) { return f.id + "|" + f.date; }
@@ -5016,11 +5017,12 @@
     };
     $("dhQ").oninput = liste; liste();
   }
-  function formDecharge(b) {
-    $("titre").textContent = b.id;
+  function formDecharge(b, retour) {
+    $("titre").textContent = b.id; retour = retour || function () { afficherCom(); };
+    var edite = b.edite || b.date;
     var auj = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().substring(0, 10);
     var h = "<div class='carte'><div class='ligne' style='justify-content:space-between'><h3 style='margin:0'>📦 " + esc(b.id) + "</h3><button class='bouton second' id='dhX' style='width:auto;flex:0 0 auto'>✕</button></div>" +
-      "<div class='info'>" + esc(b.client) + (b.projet ? " · " + esc(b.projet) : "") + "<br>Édité le " + jourLib(b.edite) + (b.par ? " par " + esc(b.par) : "") + (b.reference ? " · réf. " + esc(b.reference) : "") + (b.contrat ? "<br>" + esc(b.contrat) : "") + "</div>" +
+      "<div class='info'>" + esc(b.client) + (b.projet ? " · " + esc(b.projet) : "") + "<br>Édité le " + jourLib(edite) + (b.par || b.editeur ? " par " + esc(b.par || b.editeur) : "") + (b.reference ? " · réf. " + esc(b.reference) : "") + (b.contrat ? "<br>" + esc(b.contrat) : "") + "</div>" +
       (b.pdf && droitCom() ? "<button class='bouton second' id='dhPdf'>📄 Voir le BL édité</button>" : "") + "</div>";
     if (b.decharge) h += "<div class='carte'><h3>✅ Déchargé</h3><div class='info'>Reçu par le client le <b>" + jourLib(b.decharge.recu) + "</b> · scanné par " + esc(b.decharge.par) + " le " + dateCourte(b.decharge.q) + "</div>" +
       "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-top:6px'>" + b.decharge.fichiers.map(function (f, i) { return "<button class='bouton second' data-dp='" + i + "' style='width:auto;flex:0 0 auto'>" + (f.type === "pdf" ? "📄" : "🖼️") + " Scan " + (i + 1) + "</button>"; }).join("") + "</div><div id='dhPv'></div></div>";
@@ -5028,7 +5030,7 @@
       "<label>Date de réception par le client</label><input id='dhD' type='date' value='" + auj + "' max='" + auj + "'>" + champFichiers("dhF") +
       "<button class='bouton' id='dhOk' style='background:var(--vert)'>✅ Clôturer : BL déchargé</button><div class='info' id='dhM'></div></div>";
     $("vueListe").innerHTML = h; montrer("vueListe"); window.scrollTo(0, 0);
-    $("dhX").onclick = function () { afficherDecharge(); };
+    $("dhX").onclick = function () { retour(); };
     if ($("dhPdf")) $("dhPdf").onclick = function () { ouvrirPdfCom(b.id); };
     Array.prototype.forEach.call(document.querySelectorAll("[data-dp]"), function (el) { el.onclick = function () { voirPiece(b.id, b.decharge.fichiers[+el.getAttribute("data-dp")], $("dhPv"), "blDechPiece"); }; });
     if (!$("dhOk")) return;
@@ -5038,25 +5040,29 @@
       if (!F.length) { $("dhM").textContent = "⛔ Prenez la photo du BL signé (📷 Photo)."; return; }
       if (!$("dhD").value) { $("dhM").textContent = "⛔ Indiquez la date de réception."; return; }
       if (!confirm("Clôturer " + b.id + " (" + b.client + ") : reçu le " + $("dhD").value.split("-").reverse().join("/") + " · " + F.length + " fichier(s) ?")) return;
-      var it = { type: "com", op: "decharger", jeton: nouveauJeton(), horodatage: Date.now(), agent: S.agent.nom, code: S.agent.code, donnees: { id: b.id, recu: $("dhD").value, fichiers: F.slice(0, 6) }, titre: "Décharge " + b.id, resume: "BL déchargé", essais: 0 };
+      var it = { type: "com", op: "decharger", jeton: nouveauJeton(), horodatage: Date.now(), agent: S.agent.nom, code: S.agent.code, donnees: { id: b.id, recu: $("dhD").value, fichiers: F.slice(0, 6), client: b.client || "", projet: b.projet || "", contrat: b.contrat || "", date: b.date || 0 }, titre: "Décharge " + b.id, resume: "BL déchargé", essais: 0 };
       soumettre(it).then(function (r) {
-        if (r && r.ok && !r.enAttente) { b.decharge = { recu: new Date($("dhD") ? $("dhD").value : Date.now()).getTime(), par: S.agent.nom, q: Date.now(), fichiers: [] }; alert("✅ " + r.titre + (r.message ? "\n" + r.message : "")); rafraichirDch().catch(function () {}).then(function () { afficherDecharge(); }); if (S.com) rafraichirCom().catch(function () {}); return; }
-        alert(((r && r.enAttente) ? "📥 " : "⛔ ") + ((r && r.titre) || "") + "\n" + ((r && r.message) || "")); afficherDecharge();
+        if (r && r.ok && !r.enAttente) { var rc = $("dhD") ? $("dhD").value : ""; b.decharge = { recu: rc ? new Date(rc + "T12:00:00").getTime() : Date.now(), par: S.agent.nom, q: Date.now(), fichiers: [] }; alert(r.titre + (r.message ? "\n" + r.message : "")); rafraichirCom().catch(function () {}).then(function () { retour(); }); return; }
+        alert(((r && r.enAttente) ? "📥 " : "⛔ ") + ((r && r.titre) || "") + "\n" + ((r && r.message) || "")); retour();
       });
     };
   }
   /** Commercial : état de décharge d'un BL (onglet BL, fiche contrat). */
   function blADecharger(b) { var K = S.com || {}; return !b.decharge && b.duocore && b.date >= (K.dchDebut || 9e15); }
-  function htmlEtatBL(b) {
-    if (b.decharge) return "<div class='info' style='color:#2e7d32'>✅ déchargé · reçu le " + jourLib(b.decharge.recu) + " (" + esc(b.decharge.par) + ")" + (b.decharge.fichiers.length ? " <button class='lien' data-dsc='" + esc(b.id) + "'>🖼️ scan</button>" : "") + "</div>";
-    if (!blADecharger(b)) return "";
+  function htmlEtatBL(b, sansLien) {
+    if (b.decharge) return "<div style='color:#2e7d32;font-weight:700;margin:2px 0'>✅ Déchargé · reçu le " + jourLib(b.decharge.recu) + " <span class='info' style='font-weight:400'>(" + esc(b.decharge.par) + ")</span>" +
+      (b.decharge.fichiers && b.decharge.fichiers.length ? " <button class='lien' data-dsc='" + esc(b.id) + "'>🖼️ voir la décharge</button>" : "") + "</div>";
+    if (!blADecharger(b)) return sansLien ? "" : "<div><button class='lien' data-dch='" + esc(b.id) + "'>📷 ajouter la décharge</button></div>";
     var j = Math.floor((Date.now() - b.date) / 864e5), ret = j >= ((S.com && S.com.dchDelai) || 3);
-    return "<div class='info' style='color:" + (ret ? "#c62828" : "#e65100") + ";font-weight:700'>" + (ret ? "⏰ non déchargé depuis " + j + " j" : "⏳ à décharger") + "</div>";
+    return "<div data-dch='" + esc(b.id) + "' style='cursor:pointer;color:" + (ret ? "#c62828" : "#e65100") + ";font-weight:700;margin:2px 0'>" + (ret ? "⏰ Non déchargé depuis " + j + " j" : "⏳ À décharger") + " <span class='info' style='font-weight:400;text-decoration:underline'>📷 déposer la décharge</span></div>";
   }
-  function lierScansBL(C, apres) {
+  function lierScansBL(C, retour) {
     Array.prototype.forEach.call(C.querySelectorAll("[data-dsc]"), function (el) { el.onclick = function (ev) { ev.stopPropagation();
       var b = (S.com.bls || []).filter(function (x) { return x.id === el.getAttribute("data-dsc"); })[0]; if (!b) return;
-      var cible = document.createElement("div"); el.parentNode.parentNode.appendChild(cible); voirPiece(b.id, b.decharge.fichiers[0], cible, "blDechPiece"); }; });
+      var cible = document.createElement("div"); el.closest(".carte, .ligne").appendChild(cible);
+      b.decharge.fichiers.forEach(function (f, k) { var c2 = document.createElement("div"); cible.appendChild(c2); voirPiece(b.id, f, c2, "blDechPiece"); }); }; });
+    Array.prototype.forEach.call(C.querySelectorAll("[data-dch]"), function (el) { el.onclick = function (ev) { ev.stopPropagation();
+      var b = (S.com.bls || []).filter(function (x) { return x.id === el.getAttribute("data-dch"); })[0]; if (b) formDecharge(b, retour); }; });
   }
   // 🚜 Engins : relevés de compteur (photo) et échéances d'entretien
   var ENGV = { fiche: "" };
@@ -6464,7 +6470,7 @@
       else { montrer("vueAccueil"); if (d.id) panneauMajReussie({ de: "", attente: 0 }); }
       return true;
     }
-    if (d.vue === "decharge" && S.agent) { S.dch = null; afficherDecharge(d.id); return true; }
+    if (d.vue === "decharge" && droitCom()) { afficherCom("bl-nd"); return true; }
     if (d.vue === "finances" && droitFin()) {
       if (d.id && S.fin && S.fin.demandes.some(function (x) { return x.no === d.id; })) { afficherFinances(); ouvrirDemandeFin(d.id); return true; }
       afficherFinances(); return false;
@@ -6588,6 +6594,27 @@
       return n;
     }, function () { return n; });
   }
+  // 📱 App Android : les notifications natives ne passent pas par le service worker → la liste « Reçues » est relue au serveur (journal 30 jours).
+  var JOURNAL_P = null;
+  function syncJournalNotif() {
+    if (!natif() || !S.agent || !S.url || !navigator.onLine) return Promise.resolve(0);
+    if (JOURNAL_P) return JOURNAL_P;
+    JOURNAL_P = lire("notifJournalT").then(function (t) {
+      var dep = t && t.agent === S.agent.nom ? t.q : 0;
+      return api({ api: "notifJournal", depuis: dep }, 30000).then(function (r) {
+        return lire("notifs").then(function (L) {
+          L = (L || []).filter(function (x) { return x.recu > Date.now() - 30 * 86400000; });
+          var cles = {}, n = 0, max = dep;
+          L.forEach(function (x) { if (x.k) cles[x.k] = 1; });
+          (r.liste || []).forEach(function (x) { max = Math.max(max, x.recu); if (cles[x.k]) return; cles[x.k] = 1; n++; L.push({ k: x.k, titre: x.titre, texte: x.texte, vue: x.vue, id: x.id, recu: x.recu, lu: false }); });
+          L.sort(function (a, b) { return b.recu - a.recu; });
+          return ecrire("notifs", L.slice(0, 200)).then(function () { return ecrire("notifJournalT", { agent: S.agent.nom, q: max }); }).then(function () { return n; });
+        });
+      });
+    }).catch(function () { return 0; }).then(function (n) { JOURNAL_P = null; if (n) majCloche(); return n; });
+    return JOURNAL_P;
+  }
+  if (natif()) setTimeout(function () { syncJournalNotif(); }, 7000);
   function marquerNotifLue(d) {
     lire("notifs").then(function (L) {
       L = L || []; var ch = false;
@@ -7613,6 +7640,7 @@
     Array.prototype.forEach.call($("vueListe").querySelectorAll("[data-af]"), function (b) { b.onclick = function () { AIDE.fiche = b.getAttribute("data-af"); dessinerAide(); window.scrollTo(0, 0); }; });
   }
   function afficherNotifs() {
+    if (natif() && Date.now() - (afficherNotifs.t || 0) > 15000) { afficherNotifs.t = Date.now(); syncJournalNotif().then(function (n) { if (n && $("titre").textContent === "Notifications") afficherNotifs(); }); }
     lire("notifs").then(function (L) {
       L = L || [];
       $("titre").textContent = "Notifications";
