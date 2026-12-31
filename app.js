@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION_APP = "2026-12-31 TC";
+  var VERSION_APP = "2026-12-31 TD";
   var DELAI_PLANIF = 240000;   // une saisie BDC peut prendre 1 à 2 minutes côté serveur
   var DELAI_ENVOI = 30000, DELAI_DONNEES = 120000, RAFRAICHIR_APRES = 15 * 60000;
 
@@ -2949,34 +2949,43 @@
           "<div class='info'>Généré le " + dateCourte(x.genere) + (x.cloture ? " · clôturé le " + dateCourte(x.cloture) + (x.cloturePar ? " par " + esc(x.cloturePar) : "") : "") + "</div>";
         else h += "<div class='info' style='margin:6px 0'>⏳ En attente de l'audit des comptes de recouvrement jusqu'à la fin du mois.</div>";
         if (x.genere) {
-          h += "<h3 style='margin-top:10px'>📎 Pièces fiscales</h3>" + (r.pieces || []).map(function (p) {
+          h += "<h3 style='margin-top:10px'>📎 Pièces fiscales</h3><div class='info'>Une pièce à la fois : touchez 📤 sur la ligne, puis choisissez UN fichier (PDF ou photo).</div>" + (r.pieces || []).map(function (p) {
             var L = (x.pieces || {})[p[0]] || [];
-            return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between'><span>" + (L.length ? "✅ " : "⬜ ") + "<b>" + esc(p[1]) + "</b></span></div>" +
-              (L.length ? "<div class='info' style='margin:2px 0'>" + L.map(function (f, j) { return "<a href='" + esc(f.url) + "' target='_blank' rel='noopener'>" + esc(f.nom || "fichier") + "</a>" + (f.auto ? " (relevé d'audit)" : f.par ? " · " + esc(f.par) : "") + (dir && x.statut !== "Clôturé" ? " <button class='lien' data-cpr='" + i + "|" + p[0] + "|" + j + "'>retirer</button>" : ""); }).join("<br>") + "</div>" : "") + "</div>";
-          }).join("");
-          if (x.statut !== "Clôturé") h += "<div class='carte' style='margin-top:8px'><b>Déposer une pièce</b><div class='info'>Cochez ce que couvre le fichier (une quittance peut couvrir RTS et VF).</div>" +
-            "<div style='display:flex;flex-wrap:wrap;gap:4px 12px;margin:6px 0'>" + (r.pieces || []).map(function (p) { return "<label style='font-weight:400'><input type='checkbox' class='cpT" + i + "' value='" + p[0] + "' style='width:auto'" + ((x.manquantes || []).indexOf(p[0]) >= 0 ? "" : "") + "> " + esc(p[1]) + "</label>"; }).join("") + "</div>" +
-            champFichiers("cpF" + i) + "<button class='bouton' data-cpd='" + i + "' style='margin-top:6px'>📤 Déposer</button><div class='info' id='cpM" + i + "'></div></div>";
+            return "<div style='border-top:1px solid var(--bord);padding:6px 0'><div class='ligne' style='justify-content:space-between;align-items:center'><span>" + (L.length ? "✅ " : "⬜ ") + "<b>" + esc(p[1]) + "</b></span>" +
+              "<button class='bouton second' data-cpu='" + i + "|" + p[0] + "' style='flex:0 0 auto;width:auto;margin:0;padding:4px 10px'>" + (L.length ? "➕" : "📤 Déposer") + "</button></div>" +
+              (L.length ? "<div class='info' style='margin:2px 0'>" + L.map(function (f, j) {
+                var peut = r.role === "DG" || r.role === "Walid" || (!f.auto && nomRH(f.par) === nomRH(r.agent));
+                return "<a href='" + esc(f.url) + "' target='_blank' rel='noopener'>" + esc(f.nom || "fichier") + "</a>" + (f.auto ? " (relevé d'audit)" : f.par ? " · " + esc(f.par) + (f.q ? " · " + dateCourte(f.q) : "") : "") +
+                  (peut ? " <button class='lien' data-cprp='" + i + "|" + p[0] + "|" + j + "'>🔁 remplacer</button> <button class='lien' data-cpr='" + i + "|" + p[0] + "|" + j + "' style='color:#c62828'>🗑️ supprimer</button>" : ""); }).join("<br>") + "</div>" : "") + "</div>";
+          }).join("") + "<div class='info' id='cpM" + i + "'></div>";
         }
         if ((x.historique || []).length) h += "<details><summary class='info' style='cursor:pointer'>Historique</summary><div class='info'>" + x.historique.slice().reverse().map(function (k2) { return dateCourte(k2.q) + " · " + esc(k2.a) + " · " + esc(k2.act); }).join("<br>") + "</div></details>";
       }
       h += "</div>";
     });
     $("vueListe").innerHTML = barre + h; montrer("vueListe"); brancherOnglets();
-    E.forEach(function (x, i) { if ($("cpF" + i + "Ph")) lierFichiers("cpF" + i); });
+    // Un fichier à la fois : sélecteur créé à la demande (PDF ou photo ; sur téléphone, l'appareil photo est proposé).
+    var choisirUn = function (suite) {
+      var inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*,application/pdf"; inp.style.display = "none"; document.body.appendChild(inp);
+      inp.onchange = function () { var f = inp.files && inp.files[0]; inp.remove(); if (!f) return; compresser(f).then(suite, function (e) { alert("⛔ " + e.message); }); };
+      inp.click();
+    };
+    var envoyerPiece = function (op, x, typ, idx, fich, quoi) {
+      var m = $("cpM" + E.indexOf(x)); if (m) m.textContent = "⏳ " + quoi + "…";
+      api({ api: "compta", op: op, donnees: JSON.stringify({ mois: x.mois, societe: x.societe, type: typ, index: idx, fichiers: fich ? [fich] : [] }) }, 180000)
+        .then(function (rr) { alert("✅ " + rr.titre + (rr.message ? "\n" + rr.message : "")); CPT.ouv[x.mois + "|" + x.societe] = true; afficherCompta(); },
+          function (e) { if (m) m.textContent = ""; alert("⛔ " + e.message); });
+    };
+    var libP = function (t) { return ((r.pieces || []).filter(function (p) { return p[0] === t; })[0] || [t, t])[1]; };
     Array.prototype.forEach.call(document.querySelectorAll("[data-cpo]"), function (el) { el.onclick = function () { var k = el.getAttribute("data-cpo"), x = E.filter(function (z) { return z.mois + "|" + z.societe === k; })[0];
       var cur = CPT.ouv[k] !== undefined ? CPT.ouv[k] : (cle ? cle === k : x.statut !== "Clôturé"); CPT.ouv[k] = !cur; rendreCompta(r); }; });
-    Array.prototype.forEach.call(document.querySelectorAll("[data-cpd]"), function (b) { b.onclick = function () {
-      var i = +b.getAttribute("data-cpd"), x = E[i], types = Array.prototype.filter.call(document.querySelectorAll(".cpT" + i), function (c) { return c.checked; }).map(function (c) { return c.value; }), F = FICH["cpF" + i] || [];
-      if (!types.length) { $("cpM" + i).textContent = "⛔ Cochez le type de pièce."; return; }
-      if (!F.length) { $("cpM" + i).textContent = "⛔ Joignez le fichier (photo ou PDF)."; return; }
-      b.disabled = true; b.textContent = "⏳ Envoi…";
-      api({ api: "compta", op: "deposer", donnees: JSON.stringify({ mois: x.mois, societe: x.societe, types: types, fichiers: F }) }, 180000).then(function (rr) { alert("✅ " + rr.titre + "\n" + (rr.message || "")); CPT.ouv[x.mois + "|" + x.societe] = true; afficherCompta(); },
-        function (e) { b.disabled = false; b.textContent = "📤 Déposer"; alert("⛔ " + e.message); });
-    }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cpu]"), function (b) { b.onclick = function () { var k = b.getAttribute("data-cpu").split("|"), x = E[+k[0]];
+      choisirUn(function (f) { if (confirm("Déposer « " + f.nom + " » comme " + libP(k[1]) + " (" + x.societe + " " + x.mois + ") ?")) envoyerPiece("deposer", x, k[1], -1, f, "Envoi"); }); }; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cprp]"), function (b) { b.onclick = function () { var k = b.getAttribute("data-cprp").split("|"), x = E[+k[0]];
+      choisirUn(function (f) { if (confirm("Remplacer la pièce " + libP(k[1]) + " par « " + f.nom + " » ?\nL'ancien fichier part à la corbeille Drive.")) envoyerPiece("remplacer", x, k[1], +k[2], f, "Remplacement"); }); }; });
     Array.prototype.forEach.call(document.querySelectorAll("[data-cpr]"), function (b) { b.onclick = function () { var k = b.getAttribute("data-cpr").split("|"), x = E[+k[0]];
-      if (!confirm("Retirer cette pièce ?")) return;
-      api({ api: "compta", op: "retirer", donnees: JSON.stringify({ mois: x.mois, societe: x.societe, type: k[1], index: +k[2] }) }, 60000).then(function () { afficherCompta(); }, function (e) { alert("⛔ " + e.message); }); }; });
+      if (!confirm("Supprimer cette pièce (" + libP(k[1]) + ") ?\nLe fichier part à la corbeille Drive ; si le mois était clôturé, il repasse « Prêt ».")) return;
+      envoyerPiece("retirer", x, k[1], +k[2], null, "Suppression"); }; });
     if ($("cpGen")) $("cpGen").onclick = function () {
       var m = prompt("Mois à générer (AAAA-MM) :", r.moisPrec); if (!m) return; m = m.trim(); if (!/^\d{4}-\d{2}$/.test(m)) { alert("Format AAAA-MM."); return; }
       var so = prompt("Société (AB, M2S ou vide = les deux) :", ""); if (so === null) return;
